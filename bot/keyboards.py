@@ -256,11 +256,18 @@ def deal_manage_kb(deal_id: int, total_fee: int) -> InlineKeyboardMarkup:
 def my_listings_kb(accounts: list[dict]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for idx, acc in enumerate(accounts[:7], start=1):
+        kb.row(
+            InlineKeyboardButton(
+                text=f"{idx}. Rasmlarni ko'rish (#{acc['id']})",
+                callback_data=f"my_view:{acc['id']}",
+                icon_custom_emoji_id="5971957540378910955",
+            )
+        )
         if acc["status"] == "sold":
             continue
         kb.row(
             InlineKeyboardButton(
-                text=f"{idx}. Tahrirlash (#{acc['id']})",
+                text=f"Tahrirlash (#{acc['id']})",
                 callback_data=f"my_edit:{acc['id']}",
                 style="primary",
                 icon_custom_emoji_id="5433624716000668886",
@@ -723,6 +730,14 @@ def user_detail_kb(
                 icon_custom_emoji_id="5404389655300842060",
             )
         )
+    kb.row(
+        InlineKeyboardButton(
+            text="Habar yuborish",
+            callback_data=f"u_msg:{user_id}:{back_page}",
+            style="primary",
+            icon_custom_emoji_id="5402612462258268459",
+        )
+    )
     for acc in accounts[:10]:
         photos_cnt = len(acc.get("photos", []))
         kb.row(

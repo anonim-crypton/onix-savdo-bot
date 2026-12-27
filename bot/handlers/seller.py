@@ -352,6 +352,38 @@ async def my_listings_back(callback: CallbackQuery, db: Database) -> None:
     await callback.answer()
 
 
+@router.callback_query(F.data.startswith("my_view:"))
+async def view_my_listing_photos(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    user = callback.from_user
+    if not user:
+        return
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or acc["seller_id"] != user.id:
+        await callback.answer("E'lon topilmadi.", show_alert=True)
+        return
+    if not acc["photos"]:
+        await callback.answer("Bu e'londa rasmlar yo'q.", show_alert=True)
+        return
+
+    caption = format_account_caption(
+        acc, fee_per_side=config.service_fee_per_side, for_moderation=True
+    )
+    media = [
+        InputMediaPhoto(
+            media=fid,
+            caption=caption if idx == 0 else None,
+            parse_mode="HTML" if idx == 0 else None,
+        )
+        for idx, fid in enumerate(acc["photos"][:10])
+    ]
+    if callback.message:
+        await callback.message.answer_media_group(media=media)
+    await callback.answer()
+
+
 @router.callback_query(F.data.startswith("my_del:"))
 async def delete_my_listing(callback: CallbackQuery, db: Database) -> None:
     user = callback.from_user

@@ -54,6 +54,7 @@ class AdminStates(StatesGroup):
     waiting_channel_link = State()
     waiting_broadcast_content = State()
     waiting_broadcast_buttons = State()
+    waiting_user_dm = State()
 
 
 @router.message(Command("admin"))
@@ -590,6 +591,67 @@ async def toggle_user_ban(
         pass
 
     await callback.answer("Bloklandi ⛔" if ban else "Blokdan chiqarildi ✅")
+
+
+@router.callback_query(F.data.startswith("u_msg:"))
+async def start_user_dm(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin xabar yubora oladi!", show_alert=True)
+        return
+
+    _, uid_str, _page_str = callback.data.split(":")
+    target_id = int(uid_str)
+    await state.set_state(AdminStates.waiting_user_dm)
+    await state.update_data(dm_user_id=target_id)
+    e_msg = tg_emoji("5402612462258268459", "✉️")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_msg}\u00A0 <b>Foydalanuvchiga (<code>{target_id}</code>) yubormoqchi bo'lgan xabaringizni yozing</b> "
+            "(matn, rasm yoki video yuborishingiz mumkin):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_user_dm)
+async def finish_user_dm(
+    message: Message, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+
+    data = await state.get_data()
+    target_id = data.get("dm_user_id")
+    await state.clear()
+    if not target_id:
+        return
+
+    try:
+        if message.text and not message.photo and not message.video:
+            e_head = tg_emoji("5402494419377111797", "💬")
+            await bot.send_message(
+                chat_id=int(target_id),
+                text=f"{e_head}\u00A0 <b>Admin xabari:</b>\n\n{html.escape(message.text)}",
+            )
+        else:
+            await bot.copy_message(
+                chat_id=int(target_id),
+                from_chat_id=message.chat.id,
+                message_id=message.message_id,
+            )
+        e_ok = tg_emoji("5404637341769839442", "✅")
+        await message.answer(
+            f"{e_ok}\u00A0 <b>Xabar foydalanuvchiga (<code>{target_id}</code>) yuborildi!</b>",
+            reply_markup=main_menu_kb(True),
+        )
+    except Exception:
+        e_no = tg_emoji("5971958979192962630", "❌")
+        await message.answer(
+            f"{e_no}\u00A0 Xabarni yuborib bo'lmadi (foydalanuvchi botni bloklagan bo'lishi mumkin).",
+            reply_markup=main_menu_kb(True),
+        )
 
 
 @router.callback_query(F.data.startswith("u_acc:"))
