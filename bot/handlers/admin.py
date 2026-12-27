@@ -10,7 +10,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message
+from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message, ReplyKeyboardRemove
 
 from bot.backup import create_daily_backup, list_backup_dates
 from bot.config import Config
@@ -36,7 +36,7 @@ from bot.keyboards import (
     user_detail_kb,
     users_list_kb,
 )
-from bot.middlewares import DEFAULT_MAINTENANCE_TEXT
+from bot.middlewares import DEFAULT_MAINTENANCE_TEXT, MAINTENANCE_IMAGE_PATH
 from bot.utils import (
     format_account_caption,
     format_user_link,
@@ -1587,14 +1587,52 @@ async def maintenance_turn_on_choose(
     await callback.answer()
 
 
+async def _broadcast_maintenance_notice(
+    bot: Bot, db: Database, config: Config, caption: str
+) -> None:
+    _, _, photo_fid = await db.get_maintenance_state()
+    user_ids = set(await db.list_all_user_ids()) | set(
+        await db.get_all_admin_ids(config.super_admin_ids)
+    )
+    user_ids.discard(config.owner_id)
+
+    for uid in user_ids:
+        try:
+            photo_arg: str | FSInputFile = (
+                photo_fid if photo_fid else FSInputFile(str(MAINTENANCE_IMAGE_PATH))
+            )
+            sent = await bot.send_photo(
+                chat_id=uid,
+                photo=photo_arg,
+                caption=caption,
+                reply_markup=ReplyKeyboardRemove(),
+            )
+            if not photo_fid and sent.photo:
+                photo_fid = sent.photo[-1].file_id
+                await db.set_setting("maintenance_photo_file_id", photo_fid)
+        except Exception:
+            try:
+                await bot.send_message(
+                    chat_id=uid,
+                    text=caption,
+                    reply_markup=ReplyKeyboardRemove(),
+                )
+            except Exception:
+                pass
+        await asyncio.sleep(0.05)
+
+
 @router.callback_query(F.data == "mnt:use_default")
 async def maintenance_activate_default(
-    callback: CallbackQuery, db: Database, config: Config
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
 ) -> None:
     if not callback.from_user or not is_owner(callback.from_user.id, config):
         await callback.answer("Ruxsat yo'q", show_alert=True)
         return
     await db.set_maintenance_state(enabled=True, text=DEFAULT_MAINTENANCE_TEXT)
+    asyncio.create_task(
+        _broadcast_maintenance_notice(bot, db, config, DEFAULT_MAINTENANCE_TEXT)
+    )
     await _render_maintenance_menu(callback, db)
     await callback.answer("Texnik ish rejimi yoqildi ✅")
 
@@ -1617,7 +1655,7 @@ async def maintenance_ask_custom_text(
 
 @router.message(AdminStates.waiting_maintenance_text)
 async def maintenance_activate_custom(
-    message: Message, state: FSMContext, db: Database, config: Config
+    message: Message, state: FSMContext, db: Database, bot: Bot, config: Config
 ) -> None:
     if not message.from_user or not is_owner(message.from_user.id, config):
         return
@@ -1626,10 +1664,12 @@ async def maintenance_activate_custom(
         await message.answer("Iltimos, xabar matnini yozing.")
         return
     await state.clear()
-    await db.set_maintenance_state(enabled=True, text=custom[:1000])
+    text_val = custom[:1000]
+    await db.set_maintenance_state(enabled=True, text=text_val)
+    asyncio.create_task(_broadcast_maintenance_notice(bot, db, config, text_val))
     e_ok = tg_emoji("5404637341769839442", "✅")
     await message.answer(
-        f"{e_ok}\u00A0 <b>Texnik ish rejimi yoqildi!</b>",
+        f"{e_ok}\u00A0 <b>Texnik ish rejimi yoqildi va barchaga xabar yuborildi!</b>",
         reply_markup=main_menu_kb(True),
     )
     await _render_maintenance_menu(message, db)
