@@ -95,6 +95,14 @@ class Database:
                 );
                 """
             )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS bot_settings (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+                """
+            )
             # Eski bazalar uchun yangi ustunlar yo'q bo'lsa qo'shish
             cur = await db.execute("PRAGMA table_info(accounts)")
             cols = {r[1] for r in await cur.fetchall()}
@@ -336,6 +344,37 @@ class Database:
             )
             await db.commit()
             return cur.rowcount > 0
+
+    async def get_setting(self, key: str, default: str | None = None) -> str | None:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("SELECT value FROM bot_settings WHERE key = ?", (key,))
+            row = await cur.fetchone()
+            return str(row[0]) if row else default
+
+    async def set_setting(self, key: str, value: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO bot_settings (key, value)
+                VALUES (?, ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (key, value),
+            )
+            await db.commit()
+
+    async def get_maintenance_state(self) -> tuple[bool, str | None, str | None]:
+        enabled = (await self.get_setting("maintenance_enabled", "0")) == "1"
+        text = await self.get_setting("maintenance_text")
+        photo_fid = await self.get_setting("maintenance_photo_file_id")
+        return enabled, text, photo_fid
+
+    async def set_maintenance_state(
+        self, enabled: bool, text: str | None = None
+    ) -> None:
+        await self.set_setting("maintenance_enabled", "1" if enabled else "0")
+        if text is not None:
+            await self.set_setting("maintenance_text", text)
 
     async def create_account(
         self,

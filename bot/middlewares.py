@@ -1,15 +1,71 @@
 from __future__ import annotations
 
+from pathlib import Path
 import time
 from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware
-from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.types import CallbackQuery, FSInputFile, Message, TelegramObject
 
 from bot.config import Config
 from bot.db import Database
 from bot.keyboards import force_sub_kb
-from bot.utils import get_unsubscribed_channels, is_any_admin, tg_emoji
+from bot.utils import get_unsubscribed_channels, is_any_admin, is_owner, tg_emoji
+
+DEFAULT_MAINTENANCE_TEXT = (
+    "🛠 <b>Botda vaqtincha texnik ishlar olib borilmoqda.</b>\n\n"
+    "Tez orada bot yana to'liq ishga tushadi. Noqulayliklar uchun uzr so'raymiz!"
+)
+MAINTENANCE_IMAGE_PATH = Path("bot/assets/maintenance.jpg")
+
+
+class MaintenanceMiddleware(BaseMiddleware):
+    async def __call__(
+        self,
+        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
+        data: Dict[str, Any],
+    ) -> Any:
+        user = data.get("event_from_user")
+        db: Database | None = data.get("db")
+        config: Config | None = data.get("config")
+        bot = data.get("bot")
+
+        if not user or not db or not config or not bot:
+            return await handler(event, data)
+
+        # Faqat OWNER_ID (6147785763) texnik ish paytida ham botdan foydalana oladi
+        if is_owner(user.id, config):
+            return await handler(event, data)
+
+        enabled, custom_text, photo_fid = await db.get_maintenance_state()
+        if not enabled:
+            return await handler(event, data)
+
+        caption = custom_text or DEFAULT_MAINTENANCE_TEXT
+        target_chat = (
+            event.chat.id
+            if isinstance(event, Message)
+            else (event.message.chat.id if isinstance(event, CallbackQuery) and event.message else user.id)
+        )
+
+        try:
+            photo_arg: str | FSInputFile = (
+                photo_fid if photo_fid else FSInputFile(str(MAINTENANCE_IMAGE_PATH))
+            )
+            sent = await bot.send_photo(
+                chat_id=target_chat,
+                photo=photo_arg,
+                caption=caption,
+            )
+            if not photo_fid and sent.photo:
+                await db.set_setting("maintenance_photo_file_id", sent.photo[-1].file_id)
+        except Exception:
+            await bot.send_message(chat_id=target_chat, text=caption)
+
+        if isinstance(event, CallbackQuery):
+            await event.answer()
+        return None
 
 
 class ForceSubMiddleware(BaseMiddleware):

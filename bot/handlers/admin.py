@@ -30,10 +30,13 @@ from bot.keyboards import (
     helper_admin_detail_kb,
     helper_admins_list_kb,
     main_menu_kb,
+    maintenance_menu_kb,
+    maintenance_text_choice_kb,
     user_account_photos_kb,
     user_detail_kb,
     users_list_kb,
 )
+from bot.middlewares import DEFAULT_MAINTENANCE_TEXT
 from bot.utils import (
     format_account_caption,
     format_user_link,
@@ -56,6 +59,7 @@ class AdminStates(StatesGroup):
     waiting_broadcast_content = State()
     waiting_broadcast_buttons = State()
     waiting_user_dm = State()
+    waiting_maintenance_text = State()
 
 
 @router.message(Command("admin"))
@@ -1526,3 +1530,126 @@ async def download_backup_cb(callback: CallbackQuery, config: Config) -> None:
             caption=f"{e_box}\u00A0 <b>Backup:</b> <code>{date_str}</code> ({size_kb} KB)",
         )
     await callback.answer("Yuborilmoqda...")
+
+
+# ==================== OWNER ONLY: TEXNIK ISH REJIMI ====================
+
+
+async def _render_maintenance_menu(
+    target: CallbackQuery | Message, db: Database
+) -> None:
+    enabled, custom_text, _ = await db.get_maintenance_state()
+    e_wrench = tg_emoji("5972220186218995202", "🛠")
+    e_on = tg_emoji("5852565159016417673", "🟢")
+    e_off = tg_emoji("5971958979192962630", "🔴")
+    status_line = (
+        f"{e_on}\u00A0 <b>Holati: YOQILGAN</b> (barcha foydalanuvchi va adminlar uchun yopiq)"
+        if enabled
+        else f"{e_off}\u00A0 <b>Holati: O'CHIRILGAN</b> (bot normal ishlayapti)"
+    )
+    shown_text = html.escape(custom_text or DEFAULT_MAINTENANCE_TEXT)
+    msg_text = (
+        f"{e_wrench}\u00A0 <b>Texnik ish rejimi</b>\n\n"
+        f"{status_line}\n\n"
+        f"📝 <b>Joriy xabar matni:</b>\n{shown_text}"
+    )
+    kb = maintenance_menu_kb(enabled)
+    if isinstance(target, CallbackQuery) and target.message:
+        try:
+            await target.message.edit_text(msg_text, reply_markup=kb)
+        except TelegramBadRequest:
+            await target.message.answer(msg_text, reply_markup=kb)
+    elif isinstance(target, Message):
+        await target.answer(msg_text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "mnt:open")
+async def open_maintenance_menu(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat Owner Admin boshqarishi mumkin!", show_alert=True)
+        return
+    await state.clear()
+    await _render_maintenance_menu(callback, db)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "mnt:on")
+async def maintenance_turn_on_choose(
+    callback: CallbackQuery, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    e_wrench = tg_emoji("5972220186218995202", "🛠")
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"{e_wrench}\u00A0 <b>Texnik ish rejimini yoqish</b>\n\n"
+                "Foydalanuvchilarga rasm bilan birga qaysi matn yuborilsin?",
+                reply_markup=maintenance_text_choice_kb(),
+            )
+        except TelegramBadRequest:
+            pass
+    await callback.answer()
+
+
+@router.callback_query(F.data == "mnt:use_default")
+async def maintenance_activate_default(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await db.set_maintenance_state(enabled=True, text=DEFAULT_MAINTENANCE_TEXT)
+    await _render_maintenance_menu(callback, db)
+    await callback.answer("Texnik ish rejimi yoqildi ✅")
+
+
+@router.callback_query(F.data == "mnt:custom_text")
+async def maintenance_ask_custom_text(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_maintenance_text)
+    if callback.message:
+        await callback.message.answer(
+            "✍️ <b>Texnik ish xabarini yozing</b> (rasm avtomatik qo'yiladi):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_maintenance_text)
+async def maintenance_activate_custom(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_owner(message.from_user.id, config):
+        return
+    custom = (message.text or "").strip()
+    if len(custom) < 3:
+        await message.answer("Iltimos, xabar matnini yozing.")
+        return
+    await state.clear()
+    await db.set_maintenance_state(enabled=True, text=custom[:1000])
+    e_ok = tg_emoji("5404637341769839442", "✅")
+    await message.answer(
+        f"{e_ok}\u00A0 <b>Texnik ish rejimi yoqildi!</b>",
+        reply_markup=main_menu_kb(True),
+    )
+    await _render_maintenance_menu(message, db)
+
+
+@router.callback_query(F.data == "mnt:off")
+async def maintenance_turn_off(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await db.set_maintenance_state(enabled=False)
+    await _render_maintenance_menu(callback, db)
+    await callback.answer("Texnik ish rejimi o'chirildi ✅")

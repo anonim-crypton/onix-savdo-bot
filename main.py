@@ -10,7 +10,7 @@ from bot.backup import backup_loop
 from bot.config import load_config
 from bot.db import Database
 from bot.handlers import admin, buyer, common, seller, support
-from bot.middlewares import ForceSubMiddleware
+from bot.middlewares import ForceSubMiddleware, MaintenanceMiddleware
 
 
 async def main() -> None:
@@ -27,6 +27,10 @@ async def main() -> None:
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
     dp = Dispatcher(storage=MemoryStorage())
+
+    maint_mw = MaintenanceMiddleware()
+    dp.message.middleware(maint_mw)
+    dp.callback_query.middleware(maint_mw)
 
     force_sub_mw = ForceSubMiddleware()
     dp.message.middleware(force_sub_mw)

@@ -418,8 +418,74 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 style="success",
                 icon_custom_emoji_id="5434124787632877388",
             ),
+            InlineKeyboardButton(
+                text="Texnik ish",
+                callback_data="mnt:open",
+                style="danger",
+                icon_custom_emoji_id="5972220186218995202",
+            ),
         )
     return kb.as_markup()
+
+
+def maintenance_menu_kb(enabled: bool) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    if enabled:
+        kb.row(
+            InlineKeyboardButton(
+                text="O'chirish",
+                callback_data="mnt:off",
+                style="danger",
+                icon_custom_emoji_id="5971958979192962630",
+            )
+        )
+    else:
+        kb.row(
+            InlineKeyboardButton(
+                text="Yoqish",
+                callback_data="mnt:on",
+                style="success",
+                icon_custom_emoji_id="5852565159016417673",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def maintenance_text_choice_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Default xabarni yuborish",
+                    callback_data="mnt:use_default",
+                    style="success",
+                    icon_custom_emoji_id="5404637341769839442",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Qo'lda xabar kiritish",
+                    callback_data="mnt:custom_text",
+                    style="primary",
+                    icon_custom_emoji_id="5433624716000668886",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Orqaga",
+                    callback_data="mnt:open",
+                    icon_custom_emoji_id="5971875759906626201",
+                )
+            ],
+        ]
+    )
 
 
 _UZ_MONTHS = [
