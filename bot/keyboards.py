@@ -469,13 +469,10 @@ def backup_calendar_kb(
                 )
             )
         else:
-            s_day = str(day)
-            btn_text = "·" if len(s_day) == 1 else s_day[1]
             days_row.append(
                 InlineKeyboardButton(
-                    text=btn_text,
+                    text=f"{day}",
                     callback_data=f"bk_none:{date_str}",
-                    icon_custom_emoji_id=_CAL_DIGIT_EMOJI_IDS[s_day[0]],
                 )
             )
         if len(days_row) == 7:

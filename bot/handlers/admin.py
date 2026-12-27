@@ -1414,16 +1414,42 @@ async def broadcast_send_all(
 # ==================== OWNER ONLY: DATABASE BACKUP KALENDARI ====================
 
 
+_CAL_DIGIT_IDS = {
+    "0": ("5390989804013886505", "0️⃣"),
+    "1": ("5388698417486635644", "1️⃣"),
+    "2": ("5389082529296818078", "2️⃣"),
+    "3": ("5391259820017852273", "3️⃣"),
+    "4": ("5388592421988737192", "4️⃣"),
+    "5": ("5388728619696660710", "5️⃣"),
+    "6": ("5388569564172788588", "6️⃣"),
+    "7": ("5388951747542655425", "7️⃣"),
+    "8": ("5388997965685727221", "8️⃣"),
+    "9": ("5388977684850156721", "9️⃣"),
+}
+
+
+def _premium_digits(num: int) -> str:
+    return "".join(tg_emoji(*_CAL_DIGIT_IDS[ch]) for ch in str(num))
+
+
 async def _render_backup_calendar(
     callback: CallbackQuery, year: int, month: int, config: Config
 ) -> None:
     dates = list_backup_dates(config.backup_dir)
+    prefix = f"{year:04d}-{month:02d}-"
+    month_days = sorted(int(d.split("-")[2]) for d in dates if d.startswith(prefix))
     e_date = tg_emoji("5974359633983186708", "📅")
     e_ok = tg_emoji("5388863653468449825", "✅")
+    days_line = (
+        "  ".join(f"{e_ok}\u00A0{_premium_digits(d)}" for d in month_days)
+        if month_days
+        else "<i>Bu oyda hali backup yo'q</i>"
+    )
     text = (
         f"{e_date}\u00A0 <b>Database Backup Kalendari</b>\n\n"
         f"• Har soatda avtomatik kunlik <code>.db</code> backup olinadi.\n"
-        f"• {e_ok}\u00A0 belgisi bor sanalarni bossangiz, o'sha kungi <code>.db</code> faylni yuklab olasiz."
+        f"• {e_ok}\u00A0 belgisi bor sanalarni bossangiz, o'sha kungi <code>.db</code> faylni yuklab olasiz.\n\n"
+        f"<b>Ushbu oydagi backuplar:</b> {days_line}"
     )
     kb = backup_calendar_kb(year, month, dates)
     if callback.message:
