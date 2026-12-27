@@ -1,0 +1,10 @@
+.venv/
+.env
+*.db
+*.db-*
+backups/
+__pycache__/
+*.pyc
+*.pyo
+*.key
+*.pub

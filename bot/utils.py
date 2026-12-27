@@ -1,0 +1,147 @@
+from __future__ import annotations
+
+import html
+import logging
+import re
+from typing import Any
+
+from bot.config import Config
+from bot.db import Database
+
+_USERNAME_RE = re.compile(r"@\w{3,}", re.IGNORECASE)
+_LINK_RE = re.compile(r"(https?://\S+|t\.me/\S+|telegram\.me/\S+)", re.IGNORECASE)
+_PHONE_RE = re.compile(r"(\+?\d[\d\-\s]{7,}\d)")
+
+
+def sanitize_public_text(text: str) -> str:
+    """Sotuvchi tavsifidan @username, havola va telefon raqamlarni yashiradi."""
+    cleaned = _USERNAME_RE.sub("[yashirilgan]", text)
+    cleaned = _LINK_RE.sub("[havola yashirilgan]", cleaned)
+    cleaned = _PHONE_RE.sub("[raqam yashirilgan]", cleaned)
+    return cleaned.strip()
+
+
+NUMBER_EMOJI_IDS = [
+    "5431532418387455769",  # 1
+    "5433806947168071951",  # 2
+    "5434115626467632676",  # 3
+    "5431825854848085115",  # 4
+    "5433862111728023104",  # 5
+    "5434001960158149605",  # 6
+    "5434124830582551015",  # 7
+]
+
+
+def tg_emoji(emoji_id: str, fallback: str) -> str:
+    return f'<tg-emoji emoji-id="{emoji_id}">{fallback}</tg-emoji>'
+
+
+_NUMBER_FALLBACKS = ["1️⃣", "2️⃣", "3️⃣", "4️⃣", "5️⃣", "6️⃣", "7️⃣"]
+
+
+def num_tg_emoji(index_1_based: int) -> str:
+    if 1 <= index_1_based <= len(NUMBER_EMOJI_IDS):
+        return tg_emoji(
+            NUMBER_EMOJI_IDS[index_1_based - 1],
+            _NUMBER_FALLBACKS[index_1_based - 1],
+        )
+    return f"{index_1_based}."
+
+
+def format_account_caption(
+    acc: dict[str, Any],
+    photo_idx: int = 0,
+    total_photos: int | None = None,
+    fee_per_side: int = 5,
+    for_moderation: bool = False,
+) -> str:
+    total = total_photos if total_photos is not None else len(acc.get("photos", []))
+    desc = html.escape(acc["description"])
+    rp = html.escape(acc["rp_info"])
+    links = html.escape(acc["links_info"])
+
+    e_title = tg_emoji("5465645565503123133", "🎮")
+    e_price = tg_emoji("5409048419211682843", "💵")
+    e_lvl = tg_emoji("5273766875057104174", "🏅")
+    e_rp = (
+        f"{tg_emoji('5375050398694388933', '🎖')}"
+        f"{tg_emoji('5226825352118021681', '✨')}"
+        f"{tg_emoji('5226819163070151475', '🔥')}"
+    )
+    e_links = tg_emoji("6276229331618372151", "🔗")
+    e_owner = tg_emoji("5404630293728503436", "👤")
+    e_desc = tg_emoji("5438598588777130209", "📝")
+    e_photo = tg_emoji("5438256705085400686", "🖼")
+    e_note = tg_emoji("5211198457208926225", "🛡")
+
+    header = (
+        f"{e_note}\u00A0 <b>MODERATSIYA — Akkaunt #{acc['id']}</b>"
+        if for_moderation
+        else f"{e_title}\u00A0 <b>PUBG Akkaunt #{acc['id']}</b>"
+    )
+
+    lines = [
+        header,
+        f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
+        f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
+        f"{e_rp}\u00A0 <b>RP / Skinlar:</b> {rp}",
+        f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}",
+    ]
+    if for_moderation and acc.get("owner_username"):
+        lines.append(
+            f"{e_owner}\u00A0 <b>Joylovchi:</b> {html.escape(acc['owner_username'])}"
+        )
+    lines.extend(
+        [
+            f"{e_desc}\u00A0 <b>Tavsif:</b>\n{desc}",
+            "",
+            f"{e_photo}\u00A0 <b>Rasmlar:</b> {max(total, 1)} ta",
+        ]
+    )
+    if not for_moderation:
+        lines.append(
+            f"{e_note}\u00A0 <i>Savdo faqat admin orqali (xizmat haqi: har ikki tomondan ${fee_per_side} dan).</i>"
+        )
+    return "\n".join(lines)
+
+
+def format_user_link(user_id: int, user_row: dict[str, Any] | None) -> str:
+    if not user_row:
+        return f'<a href="tg://user?id={user_id}">Foydalanuvchi ({user_id})</a>'
+    name = html.escape(user_row.get("full_name") or str(user_id))
+    uname = user_row.get("username")
+    if uname:
+        return f'<a href="tg://user?id={user_id}">{name}</a> (@{html.escape(uname)})'
+    return f'<a href="tg://user?id={user_id}">{name}</a> [ID: <code>{user_id}</code>]'
+
+
+def is_owner(user_id: int, config: Config) -> bool:
+    return user_id == config.owner_id
+
+
+def is_super_admin(user_id: int, config: Config) -> bool:
+    return user_id in config.super_admin_ids
+
+
+async def is_any_admin(user_id: int, config: Config, db: Database) -> bool:
+    if is_super_admin(user_id, config):
+        return True
+    return await db.is_helper_admin(user_id)
+
+
+async def get_unsubscribed_channels(bot: Any, user_id: int, db: Database) -> list[dict[str, Any]]:
+    channels = await db.list_channels()
+    unsub: list[dict[str, Any]] = []
+    for ch in channels:
+        try:
+            member = await bot.get_chat_member(chat_id=ch["chat_id"], user_id=user_id)
+            if member.status not in ("member", "administrator", "creator"):
+                unsub.append(ch)
+        except Exception as exc:
+            logging.warning(
+                "Kanal obunasini tekshirib bo'lmadi (chat_id=%s, user_id=%s): %s",
+                ch["chat_id"],
+                user_id,
+                exc,
+            )
+    return unsub

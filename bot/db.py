@@ -1,0 +1,658 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+import aiosqlite
+
+
+@dataclass
+class Database:
+    path: str
+
+    async def init(self) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    user_id INTEGER PRIMARY KEY,
+                    username TEXT,
+                    full_name TEXT NOT NULL,
+                    is_banned INTEGER NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS accounts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    seller_id INTEGER NOT NULL,
+                    price_usd INTEGER NOT NULL,
+                    level INTEGER NOT NULL,
+                    rp_info TEXT NOT NULL,
+                    links_info TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    owner_username TEXT,
+                    status TEXT NOT NULL DEFAULT 'approved', -- pending, approved, hidden, rejected, sold
+                    reject_reason TEXT,
+                    moderated_by INTEGER,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    FOREIGN KEY (seller_id) REFERENCES users(user_id)
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS account_photos (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    file_id TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS admins (
+                    user_id INTEGER PRIMARY KEY,
+                    added_by INTEGER NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS channels (
+                    chat_id INTEGER PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    invite_link TEXT NOT NULL,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS support_tickets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    ticket_type TEXT NOT NULL, -- bot, account
+                    message_text TEXT NOT NULL,
+                    photo_file_id TEXT,
+                    status TEXT NOT NULL DEFAULT 'open', -- open, answered, rejected
+                    handled_by INTEGER,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            # Eski bazalar uchun owner_username ustuni yo'q bo'lsa qo'shish
+            cur = await db.execute("PRAGMA table_info(accounts)")
+            cols = {r[1] for r in await cur.fetchall()}
+            if "owner_username" not in cols:
+                await db.execute("ALTER TABLE accounts ADD COLUMN owner_username TEXT")
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS deals (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    account_id INTEGER NOT NULL,
+                    buyer_id INTEGER NOT NULL,
+                    seller_id INTEGER NOT NULL,
+                    admin_id INTEGER,
+                    status TEXT NOT NULL DEFAULT 'open', -- open, in_progress, completed, cancelled
+                    fee_total_usd INTEGER NOT NULL DEFAULT 10,
+                    group_message_id INTEGER,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    closed_at TEXT,
+                    FOREIGN KEY (account_id) REFERENCES accounts(id),
+                    FOREIGN KEY (buyer_id) REFERENCES users(user_id),
+                    FOREIGN KEY (seller_id) REFERENCES users(user_id)
+                );
+                """
+            )
+            await db.commit()
+
+    async def upsert_user(self, user_id: int, username: str | None, full_name: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO users (user_id, username, full_name)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET
+                    username = excluded.username,
+                    full_name = excluded.full_name;
+                """,
+                (user_id, username, full_name),
+            )
+            await db.commit()
+
+    async def get_user(self, user_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM users WHERE user_id = ?", (user_id,))
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
+    async def set_ban(self, user_id: int, banned: bool) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "UPDATE users SET is_banned = ? WHERE user_id = ?",
+                (1 if banned else 0, user_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def count_users(self) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("SELECT COUNT(*) FROM users")
+            row = await cur.fetchone()
+            return int(row[0]) if row else 0
+
+    async def list_all_user_ids(self) -> list[int]:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("SELECT user_id FROM users WHERE is_banned = 0")
+            return [int(r[0]) for r in await cur.fetchall()]
+
+    async def list_users(self, offset: int = 0, limit: int = 10) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT u.*,
+                       (SELECT COUNT(*) FROM accounts a WHERE a.seller_id = u.user_id) AS accounts_cnt
+                FROM users u
+                ORDER BY u.created_at DESC
+                LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def get_user_full_details(self, user_id: int) -> dict[str, Any] | None:
+        user = await self.get_user(user_id)
+        if not user:
+            return None
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM accounts WHERE seller_id = ? ORDER BY id DESC",
+                (user_id,),
+            )
+            accounts = [dict(r) for r in await cur.fetchall()]
+            for acc in accounts:
+                p_cur = await db.execute(
+                    "SELECT file_id FROM account_photos WHERE account_id = ? ORDER BY position ASC",
+                    (acc["id"],),
+                )
+                acc["photos"] = [r["file_id"] for r in await p_cur.fetchall()]
+            user["accounts"] = accounts
+        return user
+
+    async def is_helper_admin(self, user_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT 1 FROM admins WHERE user_id = ? LIMIT 1", (user_id,)
+            )
+            return (await cur.fetchone()) is not None
+
+    async def add_helper_admin(self, user_id: int, added_by: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO admins (user_id, added_by)
+                VALUES (?, ?)
+                ON CONFLICT(user_id) DO NOTHING
+                """,
+                (user_id, added_by),
+            )
+            await db.commit()
+
+    async def remove_helper_admin(self, user_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("DELETE FROM admins WHERE user_id = ?", (user_id,))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def list_helper_admins(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT a.user_id, a.created_at, u.username, u.full_name,
+                       (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
+                       (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
+                       (SELECT COALESCE(SUM(d.fee_total_usd), 0) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS earned
+                FROM admins a
+                LEFT JOIN users u ON u.user_id = a.user_id
+                ORDER BY a.created_at DESC
+                """
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def get_helper_admin_details(self, user_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT a.user_id, a.created_at, a.added_by, u.username, u.full_name,
+                       (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
+                       (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
+                       (SELECT COALESCE(SUM(d.fee_total_usd), 0) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS earned
+                FROM admins a
+                LEFT JOIN users u ON u.user_id = a.user_id
+                WHERE a.user_id = ?
+                """,
+                (user_id,),
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
+    async def get_all_admin_ids(self, super_admin_ids: set[int] | int) -> list[int]:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("SELECT user_id FROM admins")
+            ids = {super_admin_ids} if isinstance(super_admin_ids, int) else set(super_admin_ids)
+            for r in await cur.fetchall():
+                ids.add(int(r[0]))
+            return list(ids)
+
+    async def list_channels(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM channels ORDER BY created_at ASC")
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def add_channel(self, chat_id: int, title: str, invite_link: str) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                """
+                INSERT INTO channels (chat_id, title, invite_link)
+                VALUES (?, ?, ?)
+                ON CONFLICT(chat_id) DO UPDATE SET
+                    title = excluded.title,
+                    invite_link = excluded.invite_link
+                """,
+                (chat_id, title, invite_link),
+            )
+            await db.commit()
+
+    async def remove_channel(self, chat_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute("DELETE FROM channels WHERE chat_id = ?", (chat_id,))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def create_support_ticket(
+        self,
+        user_id: int,
+        ticket_type: str,
+        message_text: str,
+        photo_file_id: str | None = None,
+    ) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                INSERT INTO support_tickets (user_id, ticket_type, message_text, photo_file_id, status)
+                VALUES (?, ?, ?, ?, 'open')
+                """,
+                (user_id, ticket_type, message_text, photo_file_id),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+
+    async def get_support_ticket(self, ticket_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM support_tickets WHERE id = ?", (ticket_id,)
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
+    async def close_support_ticket(
+        self, ticket_id: int, admin_id: int, answered: bool
+    ) -> bool:
+        new_status = "answered" if answered else "rejected"
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                UPDATE support_tickets
+                SET status = ?, handled_by = ?
+                WHERE id = ? AND status = 'open'
+                """,
+                (new_status, admin_id, ticket_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def create_account(
+        self,
+        seller_id: int,
+        price_usd: int,
+        level: int,
+        rp_info: str,
+        links_info: str,
+        description: str,
+        photo_file_ids: list[str],
+        owner_username: str | None = None,
+    ) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON;")
+            cur = await db.execute(
+                """
+                INSERT INTO accounts (seller_id, price_usd, level, rp_info, links_info, description, owner_username, status)
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'approved')
+                """,
+                (seller_id, price_usd, level, rp_info, links_info, description, owner_username),
+            )
+            account_id = cur.lastrowid
+            for idx, file_id in enumerate(photo_file_ids):
+                await db.execute(
+                    "INSERT INTO account_photos (account_id, file_id, position) VALUES (?, ?, ?)",
+                    (account_id, file_id, idx),
+                )
+            await db.commit()
+            return int(account_id)
+
+    async def get_account(self, account_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM accounts WHERE id = ?", (account_id,))
+            row = await cur.fetchone()
+            if not row:
+                return None
+            acc = dict(row)
+            p_cur = await db.execute(
+                "SELECT file_id FROM account_photos WHERE account_id = ? ORDER BY position ASC",
+                (account_id,),
+            )
+            acc["photos"] = [r["file_id"] for r in await p_cur.fetchall()]
+            return acc
+
+    async def moderate_account(
+        self,
+        account_id: int,
+        admin_id: int,
+        approve: bool,
+        reject_reason: str | None = None,
+    ) -> bool:
+        new_status = "approved" if approve else "rejected"
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                UPDATE accounts
+                SET status = ?, moderated_by = ?, reject_reason = ?
+                WHERE id = ? AND status = 'pending'
+                """,
+                (new_status, admin_id, reject_reason, account_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def list_approved_accounts(
+        self,
+        min_price: int = 0,
+        max_price: int | None = None,
+        keyword: str | None = None,
+    ) -> list[dict[str, Any]]:
+        query = "SELECT * FROM accounts WHERE status = 'approved' AND price_usd >= ?"
+        params: list[Any] = [min_price]
+        if max_price is not None:
+            query += " AND price_usd <= ?"
+            params.append(max_price)
+        if keyword:
+            like = f"%{keyword.strip()}%"
+            query += " AND (rp_info LIKE ? OR description LIKE ? OR links_info LIKE ?)"
+            params.extend([like, like, like])
+        query += " ORDER BY id DESC"
+
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(query, params)
+            rows = [dict(r) for r in await cur.fetchall()]
+            for acc in rows:
+                p_cur = await db.execute(
+                    "SELECT file_id FROM account_photos WHERE account_id = ? ORDER BY position ASC",
+                    (acc["id"],),
+                )
+                acc["photos"] = [r["file_id"] for r in await p_cur.fetchall()]
+            return rows
+
+    async def list_seller_accounts(self, seller_id: int) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM accounts WHERE seller_id = ? ORDER BY id DESC LIMIT 20",
+                (seller_id,),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def count_seller_active_accounts(self, seller_id: int) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT COUNT(*) FROM accounts WHERE seller_id = ? AND status IN ('pending', 'approved')",
+                (seller_id,),
+            )
+            row = await cur.fetchone()
+            return int(row[0]) if row else 0
+
+    async def delete_seller_account(self, account_id: int, seller_id: int) -> tuple[bool, str]:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT status FROM accounts WHERE id = ? AND seller_id = ?",
+                (account_id, seller_id),
+            )
+            row = await cur.fetchone()
+            if not row:
+                return False, "E'lon topilmadi."
+            d_cur = await db.execute(
+                "SELECT 1 FROM deals WHERE account_id = ? AND status IN ('open', 'in_progress') LIMIT 1",
+                (account_id,),
+            )
+            if await d_cur.fetchone():
+                return False, "Bu e'lon bo'yicha faol bitim bor, o'chirib bo'lmaydi."
+            await db.execute("DELETE FROM deals WHERE account_id = ?", (account_id,))
+            await db.execute(
+                "DELETE FROM accounts WHERE id = ? AND seller_id = ?",
+                (account_id, seller_id),
+            )
+            await db.commit()
+            return True, "O'chirildi"
+
+    async def update_seller_account_field(
+        self, account_id: int, seller_id: int, field: str, value: Any
+    ) -> bool:
+        allowed = {
+            "price": "price_usd",
+            "level": "level",
+            "rp": "rp_info",
+            "links": "links_info",
+            "desc": "description",
+        }
+        col = allowed.get(field)
+        if not col:
+            return False
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                f"UPDATE accounts SET {col} = ? WHERE id = ? AND seller_id = ?",
+                (value, account_id, seller_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def set_account_visibility(self, account_id: int, hide: bool) -> bool:
+        target_status = "hidden" if hide else "approved"
+        expected_status = "approved" if hide else "hidden"
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "UPDATE accounts SET status = ? WHERE id = ? AND status = ?",
+                (target_status, account_id, expected_status),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def admin_delete_account(self, account_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute("DELETE FROM deals WHERE account_id = ?", (account_id,))
+            cur = await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def list_pending_accounts(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM accounts WHERE status = 'pending' ORDER BY id ASC LIMIT 20"
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def has_active_deal(self, account_id: int, buyer_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                SELECT 1 FROM deals
+                WHERE account_id = ? AND buyer_id = ? AND status IN ('open', 'in_progress')
+                LIMIT 1
+                """,
+                (account_id, buyer_id),
+            )
+            return (await cur.fetchone()) is not None
+
+    async def create_deal(
+        self,
+        account_id: int,
+        buyer_id: int,
+        seller_id: int,
+        fee_total_usd: int,
+    ) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                INSERT INTO deals (account_id, buyer_id, seller_id, fee_total_usd, status)
+                VALUES (?, ?, ?, ?, 'open')
+                """,
+                (account_id, buyer_id, seller_id, fee_total_usd),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+
+    async def set_deal_group_message(self, deal_id: int, message_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE deals SET group_message_id = ? WHERE id = ?",
+                (message_id, deal_id),
+            )
+            await db.commit()
+
+    async def claim_deal(self, deal_id: int, admin_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                UPDATE deals
+                SET admin_id = ?, status = 'in_progress'
+                WHERE id = ? AND status = 'open'
+                """,
+                (admin_id, deal_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def get_deal(self, deal_id: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute("SELECT * FROM deals WHERE id = ?", (deal_id,))
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
+    async def close_deal(self, deal_id: int, admin_id: int, completed: bool) -> bool:
+        new_status = "completed" if completed else "cancelled"
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                UPDATE deals
+                SET status = ?, closed_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND admin_id = ? AND status = 'in_progress'
+                """,
+                (new_status, deal_id, admin_id),
+            )
+            if cur.rowcount == 0:
+                await db.commit()
+                return False
+            if completed:
+                d_cur = await db.execute("SELECT account_id FROM deals WHERE id = ?", (deal_id,))
+                row = await d_cur.fetchone()
+                if row:
+                    await db.execute(
+                        "UPDATE accounts SET status = 'sold' WHERE id = ?",
+                        (row[0],),
+                    )
+            await db.commit()
+            return True
+
+    async def list_admin_active_deals(self, admin_id: int) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT d.*, a.price_usd, a.level
+                FROM deals d
+                JOIN accounts a ON a.id = d.account_id
+                WHERE d.admin_id = ? AND d.status = 'in_progress'
+                ORDER BY d.id DESC
+                """,
+                (admin_id,),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def list_admin_sold_accounts(self, admin_id: int) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT d.id AS deal_id, d.account_id, d.fee_total_usd, d.closed_at,
+                       a.price_usd, a.level, a.owner_username
+                FROM deals d
+                JOIN accounts a ON a.id = d.account_id
+                WHERE d.admin_id = ? AND d.status = 'completed'
+                ORDER BY d.closed_at DESC, d.id DESC
+                LIMIT 30
+                """,
+                (admin_id,),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def get_stats(self) -> dict[str, Any]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            acc_cur = await db.execute(
+                "SELECT status, COUNT(*) as cnt FROM accounts GROUP BY status"
+            )
+            acc_counts = {r["status"]: r["cnt"] for r in await acc_cur.fetchall()}
+
+            deal_cur = await db.execute(
+                "SELECT status, COUNT(*) as cnt, COALESCE(SUM(fee_total_usd), 0) as fee FROM deals GROUP BY status"
+            )
+            deal_rows = await deal_cur.fetchall()
+            deal_counts = {r["status"]: r["cnt"] for r in deal_rows}
+            total_revenue = sum(r["fee"] for r in deal_rows if r["status"] == "completed")
+
+            admin_cur = await db.execute(
+                """
+                SELECT d.admin_id, u.full_name, u.username,
+                       COUNT(*) as closed_cnt,
+                       COALESCE(SUM(d.fee_total_usd), 0) as earned
+                FROM deals d
+                LEFT JOIN users u ON u.user_id = d.admin_id
+                WHERE d.status = 'completed'
+                GROUP BY d.admin_id
+                ORDER BY closed_cnt DESC
+                """
+            )
+            admin_stats = [dict(r) for r in await admin_cur.fetchall()]
+
+            return {
+                "accounts": acc_counts,
+                "deals": deal_counts,
+                "total_revenue": total_revenue,
+                "admin_stats": admin_stats,
+            }

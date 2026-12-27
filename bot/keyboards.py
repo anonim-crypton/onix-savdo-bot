@@ -1,0 +1,836 @@
+from __future__ import annotations
+
+import calendar
+from aiogram.types import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+)
+from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
+
+
+def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
+    kb = ReplyKeyboardBuilder()
+    kb.row(
+        KeyboardButton(
+            text="Akkaunt sotib olish",
+            style="success",
+            icon_custom_emoji_id="5431898225047026767",
+        ),
+        KeyboardButton(
+            text="Akkaunt sotish",
+            style="danger",
+            icon_custom_emoji_id="5434151601113705962",
+        ),
+    )
+    kb.row(
+        KeyboardButton(
+            text="Mening e'lonlarim",
+            style="primary",
+            icon_custom_emoji_id="5434124787632877388",
+        ),
+        KeyboardButton(
+            text="Qoidalar va xizmat haqi",
+            style="primary",
+            icon_custom_emoji_id="5433780275421161370",
+        ),
+    )
+    kb.row(
+        KeyboardButton(
+            text="Yordam",
+            style="primary",
+            icon_custom_emoji_id="5974259690094206575",
+        ),
+    )
+    if is_adm:
+        kb.row(
+            KeyboardButton(
+                text="Admin panel",
+                style="danger",
+                icon_custom_emoji_id="5211080779399980763",
+            )
+        )
+    return kb.as_markup(resize_keyboard=True)
+
+
+def cancel_kb() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(
+                    text="Bekor qilish",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                )
+            ]
+        ],
+        resize_keyboard=True,
+    )
+
+
+def photos_upload_kb(count: int) -> ReplyKeyboardMarkup:
+    rows = []
+    if count > 0:
+        rows.append(
+            [
+                KeyboardButton(
+                    text=f"Rasmlar tugadi ({count} ta)",
+                    style="success",
+                    icon_custom_emoji_id="5974587847070457906",
+                )
+            ]
+        )
+    rows.append(
+        [
+            KeyboardButton(
+                text="Bekor qilish",
+                style="danger",
+                icon_custom_emoji_id="5971958979192962630",
+            )
+        ]
+    )
+    return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
+
+
+def budget_filter_kb() -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="$0 – $30",
+            callback_data="filter:0:30",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+        InlineKeyboardButton(
+            text="$31 – $70",
+            callback_data="filter:31:70",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="$71 – $150",
+            callback_data="filter:71:150",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+        InlineKeyboardButton(
+            text="$151 – $300",
+            callback_data="filter:151:300",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="$301 – $500",
+            callback_data="filter:301:500",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+        InlineKeyboardButton(
+            text="$501+",
+            callback_data="filter:501:999999",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Kalit so'z bilan qidirish",
+            callback_data="filter:kw",
+            icon_custom_emoji_id="5402277858536106240",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Barcha akkauntlar",
+            callback_data="filter:0:999999",
+            icon_custom_emoji_id="5789437115519471340",
+        ),
+    )
+    return kb.as_markup()
+
+
+def buyer_carousel_kb(
+    acc_idx: int,
+    total_accs: int,
+    account_id: int,
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+
+    # 1-qator: Akkauntlar orasida o'tish
+    if total_accs > 1:
+        prev_a = (acc_idx - 1) % total_accs
+        next_a = (acc_idx + 1) % total_accs
+        kb.row(
+            InlineKeyboardButton(
+                text="Oldingi akk",
+                callback_data=f"b_nav:{prev_a}",
+                icon_custom_emoji_id="5971875759906626201",
+            ),
+            InlineKeyboardButton(
+                text=f"{acc_idx + 1}/{total_accs}",
+                callback_data="noop",
+            ),
+            InlineKeyboardButton(
+                text="Keyingi akk",
+                callback_data=f"b_nav:{next_a}",
+                icon_custom_emoji_id="5972181638887513495",
+            ),
+        )
+
+    # 2-qator: Sotib olish (Adminga bog'lanish)
+    kb.row(
+        InlineKeyboardButton(
+            text="Sotib olish (Adminga bog'lanish)",
+            callback_data=f"b_buy:{account_id}",
+            style="success",
+            icon_custom_emoji_id="5974587847070457906",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Byudjetni o'zgartirish",
+            callback_data="b_filter",
+            style="primary",
+            icon_custom_emoji_id="5972335128133772846",
+        ),
+    )
+    return kb.as_markup()
+
+
+def moderation_kb(account_id: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="Tasdiqlash",
+            callback_data=f"mod_ok:{account_id}",
+            style="success",
+            icon_custom_emoji_id="5971815857997750999",
+        ),
+        InlineKeyboardButton(
+            text="Rad etish",
+            callback_data=f"mod_no:{account_id}",
+            style="danger",
+            icon_custom_emoji_id="5971958979192962630",
+        ),
+    )
+    return kb.as_markup()
+
+
+def deal_claim_kb(deal_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Buyurtmani olish (Band qilish)",
+                    callback_data=f"deal_claim:{deal_id}",
+                    style="success",
+                    icon_custom_emoji_id="5434151601113705962",
+                )
+            ]
+        ]
+    )
+
+
+def deal_manage_kb(deal_id: int, total_fee: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text=f"Smena tugadi (+${total_fee})",
+                    callback_data=f"deal_done:{deal_id}",
+                    style="success",
+                    icon_custom_emoji_id="5971815857997750999",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Bekor qilindi",
+                    callback_data=f"deal_cancel:{deal_id}",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                )
+            ],
+        ]
+    )
+
+
+def my_listings_kb(accounts: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for idx, acc in enumerate(accounts[:7], start=1):
+        if acc["status"] == "sold":
+            continue
+        kb.row(
+            InlineKeyboardButton(
+                text=f"{idx}. Tahrirlash (#{acc['id']})",
+                callback_data=f"my_edit:{acc['id']}",
+                style="primary",
+                icon_custom_emoji_id="5433624716000668886",
+            ),
+            InlineKeyboardButton(
+                text=f"O'chirish (#{acc['id']})",
+                callback_data=f"my_del:{acc['id']}",
+                style="danger",
+                icon_custom_emoji_id="5974547070650948587",
+            ),
+        )
+    return kb.as_markup()
+
+
+def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="Narx ($)",
+            callback_data=f"my_ef:{account_id}:price",
+            icon_custom_emoji_id="5409048419211682843",
+        ),
+        InlineKeyboardButton(
+            text="Daraja (LVL)",
+            callback_data=f"my_ef:{account_id}:level",
+            icon_custom_emoji_id="5273766875057104174",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="RP / Skinlar",
+            callback_data=f"my_ef:{account_id}:rp",
+            icon_custom_emoji_id="5375050398694388933",
+        ),
+        InlineKeyboardButton(
+            text="Ulangan tarmoqlar",
+            callback_data=f"my_ef:{account_id}:links",
+            icon_custom_emoji_id="6276229331618372151",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Tavsif",
+            callback_data=f"my_ef:{account_id}:desc",
+            icon_custom_emoji_id="5438598588777130209",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Orqaga",
+            callback_data="my_list_back",
+            icon_custom_emoji_id="5971875759906626201",
+        )
+    )
+    return kb.as_markup()
+
+
+def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="Mening bitimlarim",
+            callback_data="adm:my_deals",
+            icon_custom_emoji_id="5983591923883972553",
+        ),
+        InlineKeyboardButton(
+            text="Sotgan akkauntlarim",
+            callback_data="adm:my_sold",
+            style="success",
+            icon_custom_emoji_id="5971815857997750999",
+        ),
+    )
+    if is_super:
+        kb.row(
+            InlineKeyboardButton(
+                text="Foydalanuvchilar",
+                callback_data="u_page:0",
+                icon_custom_emoji_id="5972291697424473566",
+            ),
+            InlineKeyboardButton(
+                text="Yordamchi adminlar",
+                callback_data="adm:helpers",
+                icon_custom_emoji_id="5433714150104671547",
+            ),
+        )
+        kb.row(
+            InlineKeyboardButton(
+                text="Statistika va daromad",
+                callback_data="adm:stats",
+                icon_custom_emoji_id="5404767187221131509",
+            ),
+            InlineKeyboardButton(
+                text="Majburiy obuna",
+                callback_data="adm:channels",
+                icon_custom_emoji_id="5433930672290967521",
+            ),
+        )
+        kb.row(
+            InlineKeyboardButton(
+                text="Yangilik / Xabar yuborish",
+                callback_data="adm:broadcast",
+                style="primary",
+                icon_custom_emoji_id="5434124787632877388",
+            ),
+        )
+    if is_own:
+        kb.row(
+            InlineKeyboardButton(
+                text="Database Backup (Kalendar)",
+                callback_data="bk:open",
+                style="success",
+                icon_custom_emoji_id="5434124787632877388",
+            ),
+        )
+    return kb.as_markup()
+
+
+_UZ_MONTHS = [
+    "",
+    "Yanvar",
+    "Fevral",
+    "Mart",
+    "Aprel",
+    "May",
+    "Iyun",
+    "Iyul",
+    "Avgust",
+    "Sentabr",
+    "Oktabr",
+    "Noyabr",
+    "Dekabr",
+]
+
+
+def backup_calendar_kb(
+    year: int, month: int, backup_dates: set[str]
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    prev_y, prev_m = (year - 1, 12) if month == 1 else (year, month - 1)
+    next_y, next_m = (year + 1, 1) if month == 12 else (year, month + 1)
+
+    kb.row(
+        InlineKeyboardButton(
+            text="◀️",
+            callback_data=f"bk_cal:{prev_y}:{prev_m}",
+        ),
+        InlineKeyboardButton(
+            text=f"{_UZ_MONTHS[month]} {year}",
+            callback_data="noop",
+        ),
+        InlineKeyboardButton(
+            text="▶️",
+            callback_data=f"bk_cal:{next_y}:{next_m}",
+        ),
+    )
+    kb.row(
+        *[
+            InlineKeyboardButton(text=d, callback_data="noop")
+            for d in ("Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya")
+        ]
+    )
+
+    for week in calendar.monthcalendar(year, month):
+        row_btns = []
+        for day in week:
+            if day == 0:
+                row_btns.append(InlineKeyboardButton(text=" ", callback_data="noop"))
+            else:
+                date_str = f"{year:04d}-{month:02d}-{day:02d}"
+                if date_str in backup_dates:
+                    row_btns.append(
+                        InlineKeyboardButton(
+                            text=f"{day} ✅",
+                            callback_data=f"bk_dl:{date_str}",
+                        )
+                    )
+                else:
+                    row_btns.append(
+                        InlineKeyboardButton(
+                            text=f"{day}",
+                            callback_data=f"bk_none:{date_str}",
+                        )
+                    )
+        kb.row(*row_btns)
+
+    kb.row(
+        InlineKeyboardButton(
+            text="Hozir backup olish",
+            callback_data=f"bk_now:{year}:{month}",
+            style="primary",
+            icon_custom_emoji_id="5404637341769839442",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def force_sub_kb(channels: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for ch in channels:
+        kb.row(
+            InlineKeyboardButton(
+                text=ch["title"],
+                url=ch["invite_link"],
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Tasdiqlash",
+            callback_data="check_sub",
+            style="success",
+            icon_custom_emoji_id="5404637341769839442",
+        )
+    )
+    return kb.as_markup()
+
+
+def channels_manage_kb(channels: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for ch in channels:
+        kb.row(
+            InlineKeyboardButton(text=ch["title"][:32], url=ch["invite_link"]),
+            InlineKeyboardButton(
+                text="O'chirish",
+                callback_data=f"ch_del:{ch['chat_id']}",
+                style="danger",
+                icon_custom_emoji_id="5974547070650948587",
+            ),
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Qo'shish",
+            callback_data="ch_add",
+            style="success",
+            icon_custom_emoji_id="5433930672290967521",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def channel_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Tasdiqlash",
+                    callback_data="ch_add_confirm",
+                    style="success",
+                    icon_custom_emoji_id="5404637341769839442",
+                ),
+                InlineKeyboardButton(
+                    text="Bekor qilish",
+                    callback_data="adm:channels",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                ),
+            ]
+        ]
+    )
+
+
+def broadcast_buttons_step_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Tugmasiz davom etish",
+                    callback_data="bc:skip_btns",
+                    style="primary",
+                    icon_custom_emoji_id="5972181638887513495",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Bekor qilish",
+                    callback_data="adm:home",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                )
+            ],
+        ]
+    )
+
+
+def broadcast_confirm_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Hammaga yuborish",
+                    callback_data="bc:send",
+                    style="success",
+                    icon_custom_emoji_id="5404637341769839442",
+                ),
+                InlineKeyboardButton(
+                    text="Bekor qilish",
+                    callback_data="adm:home",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                ),
+            ]
+        ]
+    )
+
+
+def build_custom_url_kb(buttons: list[tuple[str, str]]) -> InlineKeyboardMarkup | None:
+    if not buttons:
+        return None
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=label, url=url)] for label, url in buttons
+        ]
+    )
+
+
+def support_type_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Bot bo'yicha muammo",
+                    callback_data="supp_type:bot",
+                    style="primary",
+                    icon_custom_emoji_id="5404557837630223195",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Akkaunt bo'yicha muammo",
+                    callback_data="supp_type:account",
+                    style="primary",
+                    icon_custom_emoji_id="5404557837630223195",
+                )
+            ],
+        ]
+    )
+
+
+def support_ticket_actions_kb(ticket_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Javob berish",
+                    callback_data=f"supp_reply:{ticket_id}",
+                    style="success",
+                    icon_custom_emoji_id="5402612462258268459",
+                ),
+                InlineKeyboardButton(
+                    text="Rad etish",
+                    callback_data=f"supp_reject:{ticket_id}",
+                    style="danger",
+                    icon_custom_emoji_id="5971877739886549978",
+                ),
+            ]
+        ]
+    )
+
+
+def admin_sold_accounts_kb(sold_list: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for s in sold_list[:15]:
+        kb.row(
+            InlineKeyboardButton(
+                text=f"Akkaunt #{s['account_id']} (${s['price_usd']} | {s['level']} LVL)",
+                callback_data=f"adm_sold_view:{s['account_id']}",
+                icon_custom_emoji_id="5465645565503123133",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def users_list_kb(
+    users: list[dict], page: int, total_pages: int
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for u in users:
+        uname = f"@{u['username']}" if u.get("username") else u["full_name"]
+        label = f"{uname} (ID:{u['user_id']}) | {u['accounts_cnt']} e'lon"
+        btn_kwargs: dict = {
+            "text": label[:60],
+            "callback_data": f"u_view:{u['user_id']}:{page}",
+            "icon_custom_emoji_id": (
+                "5404389655300842060" if u["is_banned"] else "5972291697424473566"
+            ),
+        }
+        if u["is_banned"]:
+            btn_kwargs["style"] = "danger"
+        kb.row(InlineKeyboardButton(**btn_kwargs))
+    nav = []
+    if page > 0:
+        nav.append(
+            InlineKeyboardButton(
+                text="Oldingi",
+                callback_data=f"u_page:{page - 1}",
+                icon_custom_emoji_id="5971875759906626201",
+            )
+        )
+    if total_pages > 1:
+        nav.append(InlineKeyboardButton(text=f"{page + 1}/{total_pages}", callback_data="noop"))
+    if page + 1 < total_pages:
+        nav.append(
+            InlineKeyboardButton(
+                text="Keyingi",
+                callback_data=f"u_page:{page + 1}",
+                icon_custom_emoji_id="5972181638887513495",
+            )
+        )
+    if nav:
+        kb.row(*nav)
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def user_detail_kb(
+    user_id: int, is_banned: bool, accounts: list[dict], back_page: int
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    if is_banned:
+        kb.row(
+            InlineKeyboardButton(
+                text="Blokdan chiqarish",
+                callback_data=f"u_ban:{user_id}:0:{back_page}",
+                style="success",
+                icon_custom_emoji_id="5402418754938254377",
+            )
+        )
+    else:
+        kb.row(
+            InlineKeyboardButton(
+                text="Botdan bloklash",
+                callback_data=f"u_ban:{user_id}:1:{back_page}",
+                style="danger",
+                icon_custom_emoji_id="5404389655300842060",
+            )
+        )
+    for acc in accounts[:10]:
+        photos_cnt = len(acc.get("photos", []))
+        kb.row(
+            InlineKeyboardButton(
+                text=f"Akkaunt #{acc['id']} (${acc['price_usd']}, {photos_cnt} rasm) [{acc['status']}]",
+                callback_data=f"u_acc:{acc['id']}:0:{user_id}:{back_page}",
+                icon_custom_emoji_id="5972291697424473566",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Ro'yxatga qaytish",
+            callback_data=f"u_page:{back_page}",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def user_account_photos_kb(
+    account_id: int,
+    user_id: int,
+    back_page: int,
+    status: str = "approved",
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    ctrl_row = []
+    if status == "approved":
+        ctrl_row.append(
+            InlineKeyboardButton(
+                text="Yashirish",
+                callback_data=f"sa_hide:{account_id}:1:{user_id}:{back_page}",
+                icon_custom_emoji_id="5404676700850137007",
+            )
+        )
+    elif status == "hidden":
+        ctrl_row.append(
+            InlineKeyboardButton(
+                text="Ochish",
+                callback_data=f"sa_hide:{account_id}:0:{user_id}:{back_page}",
+                style="success",
+                icon_custom_emoji_id="5971993132772892584",
+            )
+        )
+    ctrl_row.append(
+        InlineKeyboardButton(
+            text="O'chirish",
+            callback_data=f"sa_del:{account_id}:{user_id}:{back_page}",
+            style="danger",
+            icon_custom_emoji_id="5974547070650948587",
+        )
+    )
+    kb.row(*ctrl_row)
+    kb.row(
+        InlineKeyboardButton(
+            text="Foydalanuvchiga qaytish",
+            callback_data=f"u_view:{user_id}:{back_page}",
+            icon_custom_emoji_id="5971875759906626201",
+        )
+    )
+    return kb.as_markup()
+
+
+def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for a in admins:
+        name = f"@{a['username']}" if a.get("username") else (a.get("full_name") or str(a["user_id"]))
+        kb.row(
+            InlineKeyboardButton(
+                text=f"{name} | {a['closed_cnt']} ta yopilgan",
+                callback_data=f"ha_view:{a['user_id']}",
+                icon_custom_emoji_id="5972291697424473566",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Yangi admin qo'shish",
+            callback_data="ha_add",
+            style="success",
+            icon_custom_emoji_id="5974531823517050320",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def helper_admin_detail_kb(user_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Adminlikdan olish",
+                    callback_data=f"ha_del:{user_id}",
+                    style="danger",
+                    icon_custom_emoji_id="5404849629118378018",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⬅️ Yordamchi adminlar",
+                    callback_data="adm:helpers",
+                )
+            ],
+        ]
+    )

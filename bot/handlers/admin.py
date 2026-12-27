@@ -1,0 +1,1418 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+import html
+import math
+from pathlib import Path
+from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message
+
+from bot.backup import create_daily_backup, list_backup_dates
+from bot.config import Config
+from bot.db import Database
+from bot.keyboards import (
+    admin_panel_kb,
+    admin_sold_accounts_kb,
+    backup_calendar_kb,
+    broadcast_buttons_step_kb,
+    broadcast_confirm_kb,
+    build_custom_url_kb,
+    cancel_kb,
+    channel_confirm_kb,
+    channels_manage_kb,
+    deal_manage_kb,
+    helper_admin_detail_kb,
+    helper_admins_list_kb,
+    main_menu_kb,
+    user_account_photos_kb,
+    user_detail_kb,
+    users_list_kb,
+)
+from bot.utils import (
+    format_account_caption,
+    format_user_link,
+    is_any_admin,
+    is_owner,
+    is_super_admin,
+    num_tg_emoji,
+    tg_emoji,
+)
+
+router = Router()
+
+USERS_PER_PAGE = 8
+
+
+class AdminStates(StatesGroup):
+    waiting_reject_reason = State()
+    waiting_new_admin_id = State()
+    waiting_channel_link = State()
+    waiting_broadcast_content = State()
+    waiting_broadcast_buttons = State()
+
+
+@router.message(Command("admin"))
+@router.message(F.text.in_({"Admin panel", "🛡 Admin panel"}))
+async def open_admin_panel(message: Message, db: Database, config: Config) -> None:
+    user = message.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        return
+    is_sup = is_super_admin(user.id, config)
+    is_own = is_owner(user.id, config)
+    e_adm = tg_emoji("5211080779399980763", "👑") if is_sup else tg_emoji("5402372176017927517", "🛡")
+    role_label = "Super Admin paneli" if is_sup else "Yordamchi Admin paneli"
+    await message.answer(
+        f"{e_adm}\u00A0 <b>{role_label}:</b>",
+        reply_markup=admin_panel_kb(is_sup, is_own),
+    )
+
+
+@router.callback_query(F.data == "adm:home")
+async def admin_home_cb(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    is_sup = is_super_admin(user.id, config)
+    is_own = is_owner(user.id, config)
+    e_adm = tg_emoji("5211080779399980763", "👑") if is_sup else tg_emoji("5402372176017927517", "🛡")
+    role_label = "Super Admin paneli" if is_sup else "Yordamchi Admin paneli"
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"{e_adm}\u00A0 <b>{role_label}:</b>",
+                reply_markup=admin_panel_kb(is_sup, is_own),
+            )
+        except TelegramBadRequest:
+            await callback.message.answer(
+                f"{e_adm}\u00A0 <b>{role_label}:</b>",
+                reply_markup=admin_panel_kb(is_sup, is_own),
+            )
+    await callback.answer()
+
+
+# ==================== MODERATSIYA (Barcha adminlar) ====================
+
+
+@router.callback_query(F.data == "adm:pending")
+async def list_pending(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    pending = await db.list_pending_accounts()
+    if not pending:
+        await callback.answer("Kutilayotgan e'lonlar yo'q ✅", show_alert=True)
+        return
+
+    e_shield = tg_emoji("5402372176017927517", "🛡")
+    for row in pending[:5]:
+        acc = await db.get_account(row["id"])
+        if acc and acc["photos"] and callback.message:
+            caption = format_account_caption(acc, for_moderation=True)
+            media = [
+                InputMediaPhoto(
+                    media=fid,
+                    caption=caption if idx == 0 else None,
+                    parse_mode="HTML" if idx == 0 else None,
+                )
+                for idx, fid in enumerate(acc["photos"][:10])
+            ]
+            await callback.message.answer_media_group(media=media)
+            await callback.message.answer(
+                text=f"{e_shield}\u00A0 <b>Moderatsiya — Akkaunt #{acc['id']}</b>",
+                reply_markup=moderation_kb(acc["id"]),
+            )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("mod_ok:"))
+async def moderation_approve(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    account_id = int(callback.data.split(":")[1])
+    ok = await db.moderate_account(account_id, user.id, approve=True)
+    if not ok:
+        await callback.answer("Bu e'lon allaqachon ko'rib chiqilgan.", show_alert=True)
+        return
+
+    acc = await db.get_account(account_id)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    if callback.message:
+        text = f"{e_ok}\u00A0 <b>Akkaunt #{account_id} TASDIQLANDI</b>\nAdmin: {html.escape(user.full_name)}"
+        try:
+            if callback.message.photo:
+                await callback.message.edit_caption(caption=text, reply_markup=None)
+            else:
+                await callback.message.edit_text(text=text, reply_markup=None)
+        except TelegramBadRequest:
+            pass
+
+    if acc:
+        try:
+            await bot.send_message(
+                chat_id=acc["seller_id"],
+                text=f"{e_ok}\u00A0 E'loningiz <b>#{account_id}</b> tasdiqlandi va katalogga qo'shildi!",
+            )
+        except Exception:
+            pass
+    await callback.answer("Tasdiqlandi ✅")
+
+
+@router.callback_query(F.data.startswith("mod_no:"))
+async def moderation_reject_start(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or acc["status"] != "pending":
+        await callback.answer("Bu e'lon allaqachon ko'rib chiqilgan.", show_alert=True)
+        return
+
+    await state.set_state(AdminStates.waiting_reject_reason)
+    await state.update_data(reject_account_id=account_id)
+    if callback.message:
+        e_no = tg_emoji("5971958979192962630", "❌")
+        await callback.message.reply(
+            f"{e_no}\u00A0 <b>Akkaunt #{account_id}</b> ni rad etish sababini yozing (masalan: <i>Rasmda PUBG ID ko'rinib qolgan</i>):"
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_reject_reason)
+async def moderation_reject_finish(
+    message: Message, state: FSMContext, db: Database, bot: Bot, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        return
+
+    data = await state.get_data()
+    account_id = data.get("reject_account_id")
+    reason = (message.text or "Qoidalarga mos emas").strip()[:300]
+    await state.clear()
+
+    if not account_id:
+        return
+
+    ok = await db.moderate_account(
+        account_id, user.id, approve=False, reject_reason=reason
+    )
+    if not ok:
+        await message.answer("Bu e'lon allaqachon ko'rib chiqilgan.")
+        return
+
+    e_no = tg_emoji("5971958979192962630", "❌")
+    acc = await db.get_account(account_id)
+    await message.answer(f"{e_no}\u00A0 Akkaunt #{account_id} rad etildi.")
+    if acc:
+        try:
+            await bot.send_message(
+                chat_id=acc["seller_id"],
+                text=(
+                    f"{e_no}\u00A0 <b>E'loningiz #{account_id} rad etildi.</b>\n"
+                    f"Sabab: <i>{html.escape(reason)}</i>\n\n"
+                    "Kamchilikni tuzatib qayta joylashingiz mumkin."
+                ),
+            )
+        except Exception:
+            pass
+
+
+# ==================== BITIMLAR / SMENA (Barcha adminlar) ====================
+
+
+@router.callback_query(F.data.startswith("deal_claim:"))
+async def claim_deal(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Faqat adminlar buyurtma ola oladi!", show_alert=True)
+        return
+
+    await db.upsert_user(user.id, user.username, user.full_name)
+    deal_id = int(callback.data.split(":")[1])
+    claimed = await db.claim_deal(deal_id, user.id)
+    if not claimed:
+        await callback.answer("Bu buyurtmani boshqa admin allaqachon oldi!", show_alert=True)
+        return
+
+    deal = await db.get_deal(deal_id)
+    if not deal:
+        return
+    acc = await db.get_account(deal["account_id"])
+    buyer_row = await db.get_user(deal["buyer_id"])
+    seller_row = await db.get_user(deal["seller_id"])
+
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+    e_title = tg_emoji("5465645565503123133", "🎮")
+    e_deal = tg_emoji("5434151601113705962", "🤝")
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+
+    e_lock = tg_emoji("5974123548220858209", "🔒")
+
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"{e_lock}\u00A0 <b>Buyurtma #{deal_id} band qilindi</b>\n"
+                f"{e_adm}\u00A0 Admin: {format_user_link(user.id, await db.get_user(user.id))}\n"
+                f"{e_title}\u00A0 Akkaunt: #{deal['account_id']}"
+            )
+        except TelegramBadRequest:
+            pass
+
+    owner_line = (
+        f" ({html.escape(acc['owner_username'])})"
+        if acc and acc.get("owner_username")
+        else ""
+    )
+    private_text = (
+        f"{e_deal}\u00A0 <b>Siz Buyurtma #{deal_id} ni oldingiz!</b>\n\n"
+        f"{e_title}\u00A0 <b>Akkaunt:</b> #{deal['account_id']} "
+        f"(${acc['price_usd'] if acc else '?'} | {acc['level'] if acc else '?'} LVL)\n"
+        f"{e_usd}\u00A0 <b>Komissiya:</b> ${config.service_fee_per_side} (xaridor) + ${config.service_fee_per_side} (sotuvchi) = <b>${deal['fee_total_usd']}</b>\n\n"
+        f"{e_adm}\u00A0 <b>Xaridor:</b> {format_user_link(deal['buyer_id'], buyer_row)}\n"
+        f"{e_adm}\u00A0 <b>Sotuvchi:</b> {format_user_link(deal['seller_id'], seller_row)}{owner_line}\n\n"
+        "Ikkala tomon bilan bog'lanib, smena qilib bering va natijani belgilang:"
+    )
+    try:
+        await bot.send_message(
+            chat_id=user.id,
+            text=private_text,
+            reply_markup=deal_manage_kb(deal_id, deal["fee_total_usd"]),
+        )
+    except Exception:
+        await callback.answer(
+            "Botga shaxsiy chatda /start bosing, aks holda tafsilotlarni yubora olmaydi!",
+            show_alert=True,
+        )
+        return
+
+    await callback.answer("Buyurtma sizga biriktirildi! Shaxsiy chatni tekshiring.")
+
+
+@router.callback_query(F.data.startswith("deal_done:"))
+async def complete_deal(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    deal_id = int(callback.data.split(":")[1])
+    ok = await db.close_deal(deal_id, user.id, completed=True)
+    if not ok:
+        await callback.answer("Bitim topilmadi yoki allaqachon yopilgan.", show_alert=True)
+        return
+
+    deal = await db.get_deal(deal_id)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+    if callback.message:
+        await callback.message.edit_text(
+            f"{e_ok}\u00A0 <b>Buyurtma #{deal_id} MUVAFFAQIYATLI YOPILDI!</b>\n"
+            f"{e_usd}\u00A0 Komissiya: +${deal['fee_total_usd'] if deal else config.total_service_fee}"
+        )
+    if deal:
+        for uid in (deal["buyer_id"], deal["seller_id"]):
+            try:
+                await bot.send_message(
+                    uid,
+                    f"{e_ok}\u00A0 <b>Buyurtma #{deal_id}</b> muvaffaqiyatli yakunlandi! Xizmatimizdan foydalanganingiz uchun rahmat.",
+                )
+            except Exception:
+                pass
+    await callback.answer("Bitim yopildi ✅")
+
+
+@router.callback_query(F.data.startswith("deal_cancel:"))
+async def cancel_deal(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    deal_id = int(callback.data.split(":")[1])
+    ok = await db.close_deal(deal_id, user.id, completed=False)
+    if not ok:
+        await callback.answer("Bitim topilmadi yoki allaqachon yopilgan.", show_alert=True)
+        return
+
+    deal = await db.get_deal(deal_id)
+    e_no = tg_emoji("5971958979192962630", "❌")
+    if callback.message:
+        await callback.message.edit_text(
+            f"{e_no}\u00A0 <b>Buyurtma #{deal_id} bekor qilindi.</b>\nAkkaunt katalogda qoldi."
+        )
+    if deal:
+        for uid in (deal["buyer_id"], deal["seller_id"]):
+            try:
+                await bot.send_message(
+                    uid, f"ℹ️ <b>Buyurtma #{deal_id}</b> admin tomonidan bekor qilindi."
+                )
+            except Exception:
+                pass
+    await callback.answer("Bekor qilindi")
+
+
+@router.callback_query(F.data == "adm:my_deals")
+async def my_active_deals(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    deals = await db.list_admin_active_deals(user.id)
+    if not deals:
+        await callback.answer("Sizda hozircha faol bitimlar yo'q.", show_alert=True)
+        return
+
+    e_list = tg_emoji("5983591923883972553", "📋")
+    lines = [f"{e_list}\u00A0 <b>Sizning faol bitimlaringiz:</b>\n"]
+    for d in deals:
+        lines.append(
+            f"• Buyurtma <b>#{d['id']}</b> | Akk #{d['account_id']} (${d['price_usd']}, {d['level']} LVL)"
+        )
+    if callback.message:
+        await callback.message.answer("\n".join(lines))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "adm:my_sold")
+async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    sold = await db.list_admin_sold_accounts(user.id)
+    if not sold:
+        await callback.answer("Siz hali birorta ham akkaunt sotmagansiz.", show_alert=True)
+        return
+
+    total_fee = sum(int(s["fee_total_usd"]) for s in sold)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+    lines = [
+        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta | {e_usd}\u00A0 ${total_fee}):\n"
+    ]
+    for s in sold[:15]:
+        closed = (s.get("closed_at") or "")[:16]
+        owner = f" | {html.escape(s['owner_username'])}" if s.get("owner_username") else ""
+        lines.append(
+            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — ${s['price_usd']} ({s['level']} LVL){owner} [{closed}]"
+        )
+    lines.append("\n<i>Batafsil e'lon va rasmlarni ko'rish uchun pastdan tanlang:</i>")
+
+    if callback.message:
+        await callback.message.answer(
+            "\n".join(lines),
+            reply_markup=admin_sold_accounts_kb(sold),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm_sold_view:"))
+async def view_my_sold_account(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or not acc["photos"]:
+        await callback.answer("E'lon yoki rasmlar topilmadi.", show_alert=True)
+        return
+
+    caption = format_account_caption(acc, for_moderation=True)
+    media = [
+        InputMediaPhoto(
+            media=fid,
+            caption=caption if idx == 0 else None,
+            parse_mode="HTML" if idx == 0 else None,
+        )
+        for idx, fid in enumerate(acc["photos"][:10])
+    ]
+    if callback.message:
+        await callback.message.answer_media_group(media=media)
+    await callback.answer()
+
+
+# ==================== SUPER ADMIN: FOYDALANUVCHILAR ====================
+
+
+@router.callback_query(F.data.startswith("u_page:"))
+async def list_users_page(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not is_super_admin(user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    page = max(0, int(callback.data.split(":")[1]))
+    total = await db.count_users()
+    total_pages = max(1, math.ceil(total / USERS_PER_PAGE))
+    if page >= total_pages:
+        page = total_pages - 1
+
+    users = await db.list_users(offset=page * USERS_PER_PAGE, limit=USERS_PER_PAGE)
+    e_users = tg_emoji("5433714150104671547", "👥")
+    text = f"{e_users}\u00A0 <b>Foydalanuvchilar ro'yxati</b> (jami: {total} ta)\n\nBatafsil ma'lumot va e'lonlarni ko'rish uchun tanlang:"
+    kb = users_list_kb(users, page, total_pages)
+
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+def _build_user_card_text(u: dict) -> str:
+    e_ban = tg_emoji("5404389655300842060", "⛔")
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_user = tg_emoji("5972291697424473566", "👤")
+    e_links = tg_emoji("6276229331618372151", "🔗")
+    e_shield = tg_emoji("5402372176017927517", "🛡")
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_box = tg_emoji("5434124787632877388", "📦")
+
+    status = f"{e_ban}\u00A0 BLOKLANGAN" if u["is_banned"] else f"{e_ok}\u00A0 Faol"
+    uname = f"@{html.escape(u['username'])}" if u.get("username") else "yo'q"
+    accounts = u.get("accounts", [])
+    lines = [
+        f"{e_user}\u00A0 <b>Foydalanuvchi ma'lumotlari</b>\n",
+        f"🆔 <b>ID:</b> <code>{u['user_id']}</code>",
+        f"{e_user}\u00A0 <b>Ism:</b> {format_user_link(u['user_id'], u)}",
+        f"{e_links}\u00A0 <b>Username:</b> {uname}",
+        f"{e_shield}\u00A0 <b>Holati:</b> {status}",
+        f"{e_date}\u00A0 <b>Ro'yxatdan o'tgan:</b> {u['created_at']}",
+        f"{e_box}\u00A0 <b>Yuklagan e'lonlari:</b> {len(accounts)} ta",
+    ]
+    if accounts:
+        lines.append("\n<b>E'lonlar ro'yxati (rasmlarni ko'rish uchun pastdan tanlang):</b>")
+        for acc in accounts[:10]:
+            lines.append(
+                f"• #{acc['id']} — ${acc['price_usd']} | {acc['level']} LVL | [{acc['status']}] ({len(acc.get('photos', []))} rasm)"
+            )
+    return "\n".join(lines)
+
+
+@router.callback_query(F.data.startswith("u_view:"))
+async def view_user_detail(callback: CallbackQuery, db: Database, config: Config) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    _, uid_str, page_str = callback.data.split(":")
+    target_id = int(uid_str)
+    back_page = int(page_str)
+
+    u = await db.get_user_full_details(target_id)
+    if not u:
+        await callback.answer("Foydalanuvchi topilmadi.", show_alert=True)
+        return
+
+    text = _build_user_card_text(u)
+    kb = user_detail_kb(target_id, bool(u["is_banned"]), u["accounts"], back_page)
+    if callback.message:
+        if callback.message.photo:
+            await callback.message.answer(text, reply_markup=kb)
+        else:
+            try:
+                await callback.message.edit_text(text, reply_markup=kb)
+            except TelegramBadRequest:
+                await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("u_ban:"))
+async def toggle_user_ban(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin bloklashi mumkin!", show_alert=True)
+        return
+
+    _, uid_str, ban_str, page_str = callback.data.split(":")
+    target_id = int(uid_str)
+    ban = ban_str == "1"
+    back_page = int(page_str)
+
+    if target_id in config.super_admin_ids:
+        await callback.answer("Super Adminni bloklab bo'lmaydi!", show_alert=True)
+        return
+
+    await db.set_ban(target_id, ban)
+    u = await db.get_user_full_details(target_id)
+    if u and callback.message:
+        text = _build_user_card_text(u)
+        kb = user_detail_kb(target_id, bool(u["is_banned"]), u["accounts"], back_page)
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            pass
+
+    try:
+        e_ban = tg_emoji("5404389655300842060", "⛔")
+        e_unban = tg_emoji("5402418754938254377", "✅")
+        msg = (
+            f"{e_ban}\u00A0 Siz Super Admin tomonidan botdan bloklandingiz."
+            if ban
+            else f"{e_unban}\u00A0 Siz blokdan chiqarildingiz, botdan foydalanishingiz mumkin."
+        )
+        await bot.send_message(target_id, msg)
+    except Exception:
+        pass
+
+    await callback.answer("Bloklandi ⛔" if ban else "Blokdan chiqarildi ✅")
+
+
+@router.callback_query(F.data.startswith("u_acc:"))
+async def view_user_account_photos(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    _, acc_id_str, _photo_idx_str, uid_str, page_str = callback.data.split(":")
+    acc = await db.get_account(int(acc_id_str))
+    if not acc or not acc["photos"]:
+        await callback.answer("Bu e'londa rasmlar topilmadi.", show_alert=True)
+        return
+
+    caption = format_account_caption(acc, for_moderation=True)
+    media = [
+        InputMediaPhoto(
+            media=fid,
+            caption=caption if idx == 0 else None,
+            parse_mode="HTML" if idx == 0 else None,
+        )
+        for idx, fid in enumerate(acc["photos"][:10])
+    ]
+    kb = user_account_photos_kb(
+        acc["id"],
+        int(uid_str),
+        int(page_str),
+        status=acc["status"],
+    )
+    if callback.message:
+        await callback.message.answer_media_group(media=media)
+        e_box = tg_emoji("5434124787632877388", "📦")
+        await callback.message.answer(
+            text=f"{e_box}\u00A0 <b>Akkaunt #{acc['id']}</b> boshqaruvi:",
+            reply_markup=kb,
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("sa_hide:"))
+async def super_admin_toggle_hide(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin boshqarishi mumkin!", show_alert=True)
+        return
+
+    _, acc_id_str, hide_str, uid_str, page_str = callback.data.split(":")
+    account_id = int(acc_id_str)
+    hide = hide_str == "1"
+    ok = await db.set_account_visibility(account_id, hide=hide)
+    if not ok:
+        await callback.answer("Bu e'lon holatini o'zgartirib bo'lmadi.", show_alert=True)
+        return
+
+    acc = await db.get_account(account_id)
+    if acc and callback.message:
+        kb = user_account_photos_kb(
+            acc["id"],
+            int(uid_str),
+            int(page_str),
+            status=acc["status"],
+        )
+        try:
+            await callback.message.edit_reply_markup(reply_markup=kb)
+        except TelegramBadRequest:
+            pass
+    await callback.answer("E'lon yashirildi" if hide else "E'lon qayta ochildi")
+
+
+@router.callback_query(F.data.startswith("sa_del:"))
+async def super_admin_delete_account(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'chira oladi!", show_alert=True)
+        return
+
+    _, acc_id_str, uid_str, page_str = callback.data.split(":")
+    account_id = int(acc_id_str)
+    ok = await db.admin_delete_account(account_id)
+    if not ok:
+        await callback.answer("E'lon topilmadi.", show_alert=True)
+        return
+
+    if callback.message:
+        e_del = tg_emoji("5974547070650948587", "🗑")
+        text = f"{e_del}\u00A0 <b>Akkaunt #{account_id} Super Admin tomonidan o'chirildi.</b>"
+        try:
+            if callback.message.photo:
+                await callback.message.edit_caption(caption=text, reply_markup=None)
+            else:
+                await callback.message.edit_text(text=text, reply_markup=None)
+        except TelegramBadRequest:
+            pass
+    await callback.answer("E'lon o'chirildi")
+
+
+# ==================== SUPER ADMIN: YORDAMCHI ADMINLAR ====================
+
+
+@router.callback_query(F.data == "adm:helpers")
+async def list_helper_admins(callback: CallbackQuery, db: Database, config: Config) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    admins = await db.list_helper_admins()
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+    text = (
+        f"{e_adm}\u00A0 <b>Yordamchi adminlar ro'yxati</b> (jami: {len(admins)} ta)\n\n"
+        "Yordamchi adminlar faqat e'lonlarni tekshirish va mijozlar bilan smena qilish huquqiga ega."
+    )
+    kb = helper_admins_list_kb(admins)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ha_view:"))
+async def view_helper_admin(callback: CallbackQuery, db: Database, config: Config) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    target_id = int(callback.data.split(":")[1])
+    adm = await db.get_helper_admin_details(target_id)
+    if not adm:
+        await callback.answer("Admin topilmadi.", show_alert=True)
+        return
+
+    uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+    e_links = tg_emoji("6276229331618372151", "🔗")
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+    text = (
+        f"{e_adm}\u00A0 <b>Yordamchi admin ma'lumotlari</b>\n\n"
+        f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
+        f"{e_adm}\u00A0 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
+        f"{e_links}\u00A0 <b>Username:</b> {uname}\n"
+        f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
+        f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
+        f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
+        f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> ${adm['earned']}"
+    )
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                text, reply_markup=helper_admin_detail_kb(target_id)
+            )
+        except TelegramBadRequest:
+            await callback.message.answer(
+                text, reply_markup=helper_admin_detail_kb(target_id)
+            )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ha_del:"))
+async def delete_helper_admin(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'chira oladi!", show_alert=True)
+        return
+
+    target_id = int(callback.data.split(":")[1])
+    removed = await db.remove_helper_admin(target_id)
+    if not removed:
+        await callback.answer("Admin topilmadi.", show_alert=True)
+        return
+
+    try:
+        await bot.send_message(
+            target_id,
+            "ℹ️ Siz yordamchi adminlikdan olindingiz.",
+            reply_markup=main_menu_kb(False),
+        )
+    except Exception:
+        pass
+
+    admins = await db.list_helper_admins()
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"{e_ok}\u00A0 Admin (<code>{target_id}</code>) ro'yxatdan olib tashlandi.\n\n"
+                f"{e_adm}\u00A0 <b>Yordamchi adminlar:</b> {len(admins)} ta",
+                reply_markup=helper_admins_list_kb(admins),
+            )
+        except TelegramBadRequest:
+            pass
+    await callback.answer("Adminlikdan olindi ✅")
+
+
+@router.callback_query(F.data == "ha_add")
+async def add_helper_admin_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin qo'sha oladi!", show_alert=True)
+        return
+
+    await state.set_state(AdminStates.waiting_new_admin_id)
+    e_add = tg_emoji("5974531823517050320", "➕")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_add}\u00A0 <b>Yangi yordamchi admin qo'shish:</b>\n\n"
+            "Yangi adminning <b>Telegram ID</b> raqamini yuboring (masalan: <code>123456789</code>)\n"
+            "yoki uning biror xabarini shu yerga <b>forward</b> qiling.\n\n"
+            "<i>Eslatma: U odam botga kamida bir marta /start bosgan bo'lishi tavsiya etiladi.</i>",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_new_admin_id)
+async def add_helper_admin_finish(
+    message: Message, state: FSMContext, db: Database, bot: Bot, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not is_super_admin(user.id, config):
+        return
+
+    target_id: int | None = None
+    if message.forward_from:
+        target_id = message.forward_from.id
+        await db.upsert_user(
+            target_id, message.forward_from.username, message.forward_from.full_name
+        )
+    else:
+        raw = (message.text or "").strip()
+        if raw.isdigit():
+            target_id = int(raw)
+
+    if not target_id:
+        await message.answer(
+            "Iltimos, to'g'ri Telegram ID raqamini yuboring (faqat raqam) yoki xabarini forward qiling."
+        )
+        return
+
+    if target_id in config.super_admin_ids:
+        await state.clear()
+        await message.answer(
+            "Bu foydalanuvchi allaqachon Super Admin.", reply_markup=main_menu_kb(True)
+        )
+        return
+
+    await db.add_helper_admin(target_id, added_by=user.id)
+    await state.clear()
+
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    await message.answer(
+        f"{e_ok}\u00A0 <b>Yangi yordamchi admin qo'shildi!</b> (ID: <code>{target_id}</code>)",
+        reply_markup=main_menu_kb(True),
+    )
+    try:
+        e_party = tg_emoji("5972216342223264916", "🎉")
+        e_shield = tg_emoji("5402372176017927517", "🛡")
+        await bot.send_message(
+            target_id,
+            f"{e_party}\u00A0 Siz <b>Yordamchi Admin</b> etib tayinlandingiz!\n"
+            f"Endi menyudan <b>«{e_shield}\u00A0 Admin panel»</b> bo'limiga kirishingiz mumkin.",
+            reply_markup=main_menu_kb(True),
+        )
+    except Exception:
+        pass
+
+
+# ==================== SUPER ADMIN: STATISTIKA VA BAN ====================
+
+
+@router.callback_query(F.data == "adm:stats")
+async def show_stats(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not is_super_admin(user.id, config):
+        await callback.answer("Faqat bosh admin ko'ra oladi!", show_alert=True)
+        return
+
+    st = await db.get_stats()
+    acc = st["accounts"]
+    deals = st["deals"]
+
+    e_stat = tg_emoji("5404767187221131509", "📊")
+    e_acc = tg_emoji("5434124787632877388", "📦")
+    e_deal = tg_emoji("5974587847070457906", "🤝")
+    e_money = tg_emoji("5409048419211682843", "💰")
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+
+    lines = [
+        f"{e_stat}\u00A0 <b>Umumiy statistika:</b>\n",
+        f"{e_acc}\u00A0 <b>Akkauntlar:</b> Sotuvda: {acc.get('approved', 0)} | "
+        f"Kutilmoqda: {acc.get('pending', 0)} | Sotilgan: {acc.get('sold', 0)} | Rad: {acc.get('rejected', 0)}",
+        f"{e_deal}\u00A0 <b>Bitimlar:</b> Ochiq: {deals.get('open', 0)} | "
+        f"Jarayonda: {deals.get('in_progress', 0)} | Yopilgan: {deals.get('completed', 0)} | Bekor: {deals.get('cancelled', 0)}",
+        f"{e_money}\u00A0 <b>Jami komissiya tushumi:</b> ${st['total_revenue']}\n",
+        f"{e_adm}\u00A0 <b>Adminlar kesimida (yopilgan bitimlar):</b>",
+    ]
+    if not st["admin_stats"]:
+        lines.append("• Hozircha yopilgan bitimlar yo'q.")
+    else:
+        for row in st["admin_stats"]:
+            name = html.escape(row.get("full_name") or str(row["admin_id"]))
+            lines.append(f"• {name}: <b>{row['closed_cnt']} ta</b> (${row['earned']})")
+
+    if callback.message:
+        await callback.message.answer("\n".join(lines))
+    await callback.answer()
+
+
+@router.callback_query(F.data == "adm:my_sold")
+async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    sold = await db.list_admin_sold_accounts(user.id)
+    if not sold:
+        await callback.answer("Siz hali birorta ham akkaunt sotmagansiz.", show_alert=True)
+        return
+
+    total_fee = sum(int(s["fee_total_usd"]) for s in sold)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+    lines = [
+        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta | {e_usd}\u00A0 ${total_fee}):\n"
+    ]
+    for s in sold[:15]:
+        closed = (s.get("closed_at") or "")[:16]
+        owner = f" | {html.escape(s['owner_username'])}" if s.get("owner_username") else ""
+        lines.append(
+            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — ${s['price_usd']} ({s['level']} LVL){owner} [{closed}]"
+        )
+    lines.append("\n<i>Batafsil e'lon va rasmlarni ko'rish uchun pastdan tanlang:</i>")
+
+    if callback.message:
+        await callback.message.answer(
+            "\n".join(lines),
+            reply_markup=admin_sold_accounts_kb(sold),
+        )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm_sold_view:"))
+async def view_my_sold_account(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    user = callback.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or not acc["photos"]:
+        await callback.answer("E'lon yoki rasmlar topilmadi.", show_alert=True)
+        return
+
+    caption = format_account_caption(acc, for_moderation=True)
+    media = [
+        InputMediaPhoto(
+            media=fid,
+            caption=caption if idx == 0 else None,
+            parse_mode="HTML" if idx == 0 else None,
+        )
+        for idx, fid in enumerate(acc["photos"][:10])
+    ]
+    if callback.message:
+        await callback.message.answer_media_group(media=media)
+    await callback.answer()
+
+
+@router.message(Command("ban"))
+async def ban_user(message: Message, db: Database, config: Config) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: <code>/ban USER_ID</code>")
+        return
+    ok = await db.set_ban(int(parts[1]), True)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    await message.answer(
+        f"{e_ok}\u00A0 Foydalanuvchi bloklandi." if ok else "Foydalanuvchi topilmadi."
+    )
+
+
+@router.message(Command("unban"))
+async def unban_user(message: Message, db: Database, config: Config) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    parts = (message.text or "").split()
+    if len(parts) != 2 or not parts[1].isdigit():
+        await message.answer("Foydalanish: <code>/unban USER_ID</code>")
+        return
+    ok = await db.set_ban(int(parts[1]), False)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    await message.answer(
+        f"{e_ok}\u00A0 Blokdan chiqarildi." if ok else "Foydalanuvchi topilmadi."
+    )
+
+
+# ==================== SUPER ADMIN: MAJBURIY OBUNA KANALLARI ====================
+
+
+@router.callback_query(F.data == "adm:channels")
+async def manage_channels_menu(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin boshqarishi mumkin!", show_alert=True)
+        return
+    await state.clear()
+    channels = await db.list_channels()
+    e_horn = tg_emoji("5972024421609643895", "📢")
+    e_guide = tg_emoji("5434124787632877388", "📖")
+    text = (
+        f"{e_horn}\u00A0 <b>Majburiy obuna kanallari</b> (jami: {len(channels)} ta)\n\n"
+        f"{e_guide}\u00A0 <b>Botni kanalga admin qilish qo'llanmasi:</b>\n"
+        f"{num_tg_emoji(1)}\u00A0 Majburiy obuna qilmoqchi bo'lgan kanalingizga kiring → <b>Sozlamalar (Edit)</b> → <b>Administratorlar</b>.\n"
+        f"{num_tg_emoji(2)}\u00A0 <b>Add Administrator</b> ni bosib, botni (<code>@ONIX_SALE_bot</code>) qidiring va tanlang.\n"
+        f"{num_tg_emoji(3)}\u00A0 Saqlash (<b>Done / Save</b>) tugmasini bosing — bot obunani tekshira olishi uchun kanalda admin bo'lishi shart.\n"
+        f"{num_tg_emoji(4)}\u00A0 Keyin pastdagi <b>«Qo'shish»</b> tugmasini bosib kanal silkasini yuboring."
+    )
+    kb = channels_manage_kb(channels)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ch_del:"))
+async def delete_channel_cb(callback: CallbackQuery, db: Database, config: Config) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    chat_id = int(callback.data.split(":")[1])
+    await db.remove_channel(chat_id)
+    channels = await db.list_channels()
+    e_horn = tg_emoji("5972024421609643895", "📢")
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"{e_horn}\u00A0 <b>Majburiy obuna kanallari</b> (jami: {len(channels)} ta)",
+                reply_markup=channels_manage_kb(channels),
+            )
+        except TelegramBadRequest:
+            pass
+    await callback.answer("Kanal o'chirildi ✅")
+
+
+@router.callback_query(F.data == "ch_add")
+async def add_channel_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_channel_link)
+    e_horn = tg_emoji("5972024421609643895", "📢")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_horn}\u00A0 <b>Yangi majburiy obuna kanali qo'shish:</b>\n\n"
+            "Kanal silkasini yoki @username ini yuboring (masalan: <code>@kanalim</code> yoki <code>https://t.me/kanalim</code>).\n\n"
+            "<i>Bot shu kanalga admin qilingan bo'lishi kerak!</i>",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_channel_link)
+async def add_channel_preview(
+    message: Message, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    raw = (message.text or "").strip()
+    username_or_link = raw
+    if "t.me/" in raw:
+        slug = raw.split("t.me/")[-1].strip().strip("/")
+        if slug.startswith("+"):
+            await message.answer(
+                "Yopiq (+) silka o'rniga ommaviy kanal @username ini (masalan: <code>@kanalim</code>) yuboring."
+            )
+            return
+        username_or_link = f"@{slug}"
+    elif not raw.startswith("@") and not raw.lstrip("-").isdigit():
+        username_or_link = f"@{raw}"
+
+    try:
+        chat = await bot.get_chat(username_or_link)
+    except Exception:
+        await message.answer(
+            "❌ Kanal topilmadi. Qaytadan to'g'ri silka/@username yuboring."
+        )
+        return
+
+    e_warn = tg_emoji("5974557361392590882", "⚠️")
+    try:
+        bot_member = await bot.get_chat_member(chat.id, bot.id)
+        if bot_member.status not in ("administrator", "creator"):
+            await message.answer(
+                f"{e_warn}\u00A0 <b>Bot bu kanalda admin emas!</b>\n"
+                "Avval botni kanalga <b>Admin</b> qilib qo'shing, aks holda obunani tekshira olmaydi."
+            )
+            return
+    except Exception:
+        await message.answer(
+            f"{e_warn}\u00A0 <b>Bot bu kanalda admin emas!</b>\n"
+            "Avval botni kanalga <b>Admin</b> qilib qo'shing va qaytadan urinib ko'ring."
+        )
+        return
+
+    invite = (
+        f"https://t.me/{chat.username}"
+        if chat.username
+        else (chat.invite_link or raw)
+    )
+    title = chat.title or username_or_link
+    await state.update_data(
+        pending_ch_id=chat.id,
+        pending_ch_title=title,
+        pending_ch_link=invite,
+    )
+    e_horn = tg_emoji("5972024421609643895", "📢")
+    await message.answer(
+        f"{e_horn}\u00A0 <b>Kanal topildi:</b>\n\n"
+        f"• <b>Nomi:</b> {html.escape(title)}\n"
+        f"• <b>ID:</b> <code>{chat.id}</code>\n"
+        f"• <b>Silka:</b> {html.escape(invite)}\n\n"
+        "Qo'shish uchun <b>«Tasdiqlash»</b> tugmasini bosing:",
+        reply_markup=channel_confirm_kb(),
+    )
+
+
+@router.callback_query(F.data == "ch_add_confirm")
+async def add_channel_confirm(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    data = await state.get_data()
+    ch_id = data.get("pending_ch_id")
+    ch_title = data.get("pending_ch_title")
+    ch_link = data.get("pending_ch_link")
+    await state.clear()
+
+    if not ch_id or not ch_title or not ch_link:
+        await callback.answer("Ma'lumot topilmadi, qaytadan urinib ko'ring.", show_alert=True)
+        return
+
+    await db.add_channel(int(ch_id), str(ch_title), str(ch_link))
+    channels = await db.list_channels()
+    e_ok = tg_emoji("5404637341769839442", "✅")
+    e_horn = tg_emoji("5972024421609643895", "📢")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_ok}\u00A0 <b>Kanal qo'shildi!</b>",
+            reply_markup=main_menu_kb(True),
+        )
+        await callback.message.answer(
+            f"{e_horn}\u00A0 <b>Majburiy obuna kanallari</b> (jami: {len(channels)} ta)",
+            reply_markup=channels_manage_kb(channels),
+        )
+    await callback.answer()
+
+
+# ==================== SUPER ADMIN: YANGILIK / XABAR YUBORISH ====================
+
+
+@router.callback_query(F.data == "adm:broadcast")
+async def broadcast_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin yubora oladi!", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_broadcast_content)
+    if callback.message:
+        await callback.message.answer(
+            "📢 <b>Yangilik / E'lon yuborish:</b>\n\n"
+            "Barcha foydalanuvchilarga yubormoqchi bo'lgan xabaringizni tashlang:\n"
+            "• Oddiy matn\n"
+            "• Rasm + matn\n"
+            "• Video + matn\n\n"
+            "<i>(Premium emojilar va matn bezaklari ham saqlanadi.)</i>",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_broadcast_content)
+async def broadcast_receive_content(
+    message: Message, state: FSMContext, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    await state.update_data(
+        bc_chat_id=message.chat.id,
+        bc_message_id=message.message_id,
+    )
+    await state.set_state(AdminStates.waiting_broadcast_buttons)
+    await message.answer(
+        "🔗 <b>Xabar tagiga tugma qo'shasizmi?</b>\n\n"
+        "Agar tugma qo'shmoqchi bo'lsangiz, har birini yangi qatordan quyidagi ko'rinishda yuboring:\n"
+        "<code>Kanalimiz - https://t.me/kanalim</code>\n"
+        "<code>Admin - https://t.me/admin</code>\n\n"
+        "Yoki tugmasiz yuborish uchun pastdagi tugmani bosing 👇",
+        reply_markup=broadcast_buttons_step_kb(),
+    )
+
+
+def _parse_url_buttons(raw: str) -> list[tuple[str, str]]:
+    buttons: list[tuple[str, str]] = []
+    for line in raw.splitlines():
+        line = line.strip()
+        if "-" not in line:
+            continue
+        label, url = line.split("-", 1)
+        label = label.strip()
+        url = url.strip()
+        if label and (url.startswith("https://") or url.startswith("http://")):
+            buttons.append((label[:40], url))
+    return buttons
+
+
+@router.callback_query(AdminStates.waiting_broadcast_buttons, F.data == "bc:skip_btns")
+async def broadcast_skip_buttons(
+    callback: CallbackQuery, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        return
+    await state.update_data(bc_buttons=[])
+    await _show_broadcast_preview(callback.message, state, bot)
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_broadcast_buttons)
+async def broadcast_receive_buttons(
+    message: Message, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    buttons = _parse_url_buttons(message.text or "")
+    if not buttons:
+        await message.answer(
+            "❌ Tugma formati noto'g'ri. Namuna:\n<code>Kanalimiz - https://t.me/kanalim</code>\n\n"
+            "Yoki «Tugmasiz davom etish» ni bosing.",
+            reply_markup=broadcast_buttons_step_kb(),
+        )
+        return
+    await state.update_data(bc_buttons=buttons)
+    await _show_broadcast_preview(message, state, bot)
+
+
+async def _show_broadcast_preview(
+    target_msg: Message | None, state: FSMContext, bot: Bot
+) -> None:
+    if not target_msg:
+        return
+    data = await state.get_data()
+    src_chat = data.get("bc_chat_id")
+    src_msg = data.get("bc_message_id")
+    buttons = data.get("bc_buttons", [])
+    if not src_chat or not src_msg:
+        await target_msg.answer("Xabar topilmadi, qaytadan urinib ko'ring.")
+        await state.clear()
+        return
+
+    await target_msg.answer("👀 <b>Ko'rinishi (Preview):</b>")
+    await bot.copy_message(
+        chat_id=target_msg.chat.id,
+        from_chat_id=src_chat,
+        message_id=src_msg,
+        reply_markup=build_custom_url_kb(buttons),
+    )
+    await target_msg.answer(
+        "Shu xabarni barcha foydalanuvchilarga yuboramizmi?",
+        reply_markup=broadcast_confirm_kb(),
+    )
+
+
+@router.callback_query(F.data == "bc:send")
+async def broadcast_send_all(
+    callback: CallbackQuery, state: FSMContext, db: Database, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    data = await state.get_data()
+    src_chat = data.get("bc_chat_id")
+    src_msg = data.get("bc_message_id")
+    buttons = data.get("bc_buttons", [])
+    await state.clear()
+
+    if not src_chat or not src_msg:
+        await callback.answer("Xabar topilmadi.", show_alert=True)
+        return
+
+    user_ids = await db.list_all_user_ids()
+    markup = build_custom_url_kb(buttons)
+    await callback.answer("Yuborish boshlandi...")
+
+    if callback.message:
+        await callback.message.edit_text(
+            f"⏳ <b>{len(user_ids)} ta foydalanuvchiga yuborilmoqda...</b>"
+        )
+
+    sent = 0
+    failed = 0
+    for uid in user_ids:
+        try:
+            await bot.copy_message(
+                chat_id=uid,
+                from_chat_id=src_chat,
+                message_id=src_msg,
+                reply_markup=markup,
+            )
+            sent += 1
+        except Exception:
+            failed += 1
+        await asyncio.sleep(0.05)
+
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_ok}\u00A0 <b>Xabar yuborish yakunlandi!</b>\n\n"
+            f"• Yetib bordi: <b>{sent} ta</b>\n"
+            f"• Yetib bormadi (botni bloklagan): <b>{failed} ta</b>",
+            reply_markup=main_menu_kb(True),
+        )
+
+
+# ==================== OWNER ONLY: DATABASE BACKUP KALENDARI ====================
+
+
+async def _render_backup_calendar(
+    callback: CallbackQuery, year: int, month: int, config: Config
+) -> None:
+    dates = list_backup_dates(config.backup_dir)
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    text = (
+        f"{e_date}\u00A0 <b>Database Backup Kalendari</b>\n\n"
+        f"• Har soatda avtomatik kunlik <code>.db</code> backup olinadi.\n"
+        f"• {e_ok}\u00A0 belgisi bor sanalarni bossangiz, o'sha kungi <code>.db</code> faylni yuklab olasiz."
+    )
+    kb = backup_calendar_kb(year, month, dates)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "bk:open")
+async def open_backup_calendar(callback: CallbackQuery, config: Config) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Bu bo'lim faqat asosiy egasi uchun!", show_alert=True)
+        return
+    now = datetime.now()
+    await _render_backup_calendar(callback, now.year, now.month, config)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("bk_cal:"))
+async def switch_backup_month(callback: CallbackQuery, config: Config) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    _, y_str, m_str = callback.data.split(":")
+    await _render_backup_calendar(callback, int(y_str), int(m_str), config)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("bk_now:"))
+async def backup_now_cb(callback: CallbackQuery, config: Config) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    _, y_str, m_str = callback.data.split(":")
+    await create_daily_backup(config.db_path, config.backup_dir)
+    await _render_backup_calendar(callback, int(y_str), int(m_str), config)
+    await callback.answer("Bugungi backup yangilandi ✅")
+
+
+@router.callback_query(F.data.startswith("bk_none:"))
+async def backup_missing_cb(callback: CallbackQuery, config: Config) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    date_str = callback.data.split(":")[1]
+    await callback.answer(f"{date_str} sanasi uchun backup mavjud emas.", show_alert=True)
+
+
+@router.callback_query(F.data.startswith("bk_dl:"))
+async def download_backup_cb(callback: CallbackQuery, config: Config) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    date_str = callback.data.split(":")[1]
+    file_path = Path(config.backup_dir) / f"{date_str}.db"
+    if not file_path.exists():
+        await callback.answer("Fayl topilmadi.", show_alert=True)
+        return
+
+    size_kb = max(1, file_path.stat().st_size // 1024)
+    e_box = tg_emoji("5434124787632877388", "📦")
+    if callback.message:
+        await callback.message.answer_document(
+            document=FSInputFile(str(file_path), filename=f"pubg_market_{date_str}.db"),
+            caption=f"{e_box}\u00A0 <b>Backup:</b> <code>{date_str}</code> ({size_kb} KB)",
+        )
+    await callback.answer("Yuborilmoqda...")
