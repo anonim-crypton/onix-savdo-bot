@@ -262,16 +262,18 @@ async def request_buy(
                 reply_markup=deal_claim_kb(deal_id),
             )
             await db.set_deal_group_message(deal_id, msg.message_id)
+            await db.add_deal_message(deal_id, config.admin_group_id, msg.message_id)
         except Exception:
             pass
     else:
         for adm_id in await db.get_all_admin_ids(config.super_admin_ids):
             try:
-                await bot.send_message(
+                msg = await bot.send_message(
                     chat_id=adm_id,
                     text=admin_text,
                     reply_markup=deal_claim_kb(deal_id),
                 )
+                await db.add_deal_message(deal_id, adm_id, msg.message_id)
             except Exception:
                 pass
 

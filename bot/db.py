@@ -86,6 +86,15 @@ class Database:
                 );
                 """
             )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS deal_messages (
+                    deal_id INTEGER NOT NULL,
+                    chat_id INTEGER NOT NULL,
+                    message_id INTEGER NOT NULL
+                );
+                """
+            )
             # Eski bazalar uchun owner_username ustuni yo'q bo'lsa qo'shish
             cur = await db.execute("PRAGMA table_info(accounts)")
             cols = {r[1] for r in await cur.fetchall()}
@@ -544,6 +553,22 @@ class Database:
             )
             await db.commit()
 
+    async def add_deal_message(self, deal_id: int, chat_id: int, message_id: int) -> None:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "INSERT INTO deal_messages (deal_id, chat_id, message_id) VALUES (?, ?, ?)",
+                (deal_id, chat_id, message_id),
+            )
+            await db.commit()
+
+    async def list_deal_messages(self, deal_id: int) -> list[tuple[int, int]]:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT chat_id, message_id FROM deal_messages WHERE deal_id = ?",
+                (deal_id,),
+            )
+            return [(int(r[0]), int(r[1])) for r in await cur.fetchall()]
+
     async def claim_deal(self, deal_id: int, admin_id: int) -> bool:
         async with aiosqlite.connect(self.path) as db:
             cur = await db.execute(
@@ -554,8 +579,18 @@ class Database:
                 """,
                 (admin_id, deal_id),
             )
+            if cur.rowcount == 0:
+                await db.commit()
+                return False
+            d_cur = await db.execute("SELECT account_id FROM deals WHERE id = ?", (deal_id,))
+            row = await d_cur.fetchone()
+            if row:
+                await db.execute(
+                    "UPDATE accounts SET status = 'reserved' WHERE id = ? AND status = 'approved'",
+                    (row[0],),
+                )
             await db.commit()
-            return cur.rowcount > 0
+            return True
 
     async def get_deal(self, deal_id: int) -> dict[str, Any] | None:
         async with aiosqlite.connect(self.path) as db:
@@ -578,14 +613,14 @@ class Database:
             if cur.rowcount == 0:
                 await db.commit()
                 return False
-            if completed:
-                d_cur = await db.execute("SELECT account_id FROM deals WHERE id = ?", (deal_id,))
-                row = await d_cur.fetchone()
-                if row:
-                    await db.execute(
-                        "UPDATE accounts SET status = 'sold' WHERE id = ?",
-                        (row[0],),
-                    )
+            d_cur = await db.execute("SELECT account_id FROM deals WHERE id = ?", (deal_id,))
+            row = await d_cur.fetchone()
+            if row:
+                target_acc_status = "sold" if completed else "approved"
+                await db.execute(
+                    "UPDATE accounts SET status = ? WHERE id = ?",
+                    (target_acc_status, row[0]),
+                )
             await db.commit()
             return True
 

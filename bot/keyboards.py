@@ -230,6 +230,21 @@ def deal_claim_kb(deal_id: int) -> InlineKeyboardMarkup:
     )
 
 
+def deal_claimed_kb() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Band qilindi",
+                    callback_data="noop",
+                    style="danger",
+                    icon_custom_emoji_id="5404628270798910076",
+                )
+            ]
+        ]
+    )
+
+
 def deal_manage_kb(deal_id: int, total_fee: int) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -402,6 +417,20 @@ _UZ_MONTHS = [
 ]
 
 
+_CAL_DIGIT_EMOJI_IDS = {
+    "0": "5390989804013886505",
+    "1": "5388698417486635644",
+    "2": "5389082529296818078",
+    "3": "5391259820017852273",
+    "4": "5388592421988737192",
+    "5": "5388728619696660710",
+    "6": "5388569564172788588",
+    "7": "5388951747542655425",
+    "8": "5388997965685727221",
+    "9": "5388977684850156721",
+}
+
+
 def backup_calendar_kb(
     year: int, month: int, backup_dates: set[str]
 ) -> InlineKeyboardMarkup:
@@ -411,54 +440,54 @@ def backup_calendar_kb(
 
     kb.row(
         InlineKeyboardButton(
-            text="◀️",
+            text="Oldingi",
             callback_data=f"bk_cal:{prev_y}:{prev_m}",
+            icon_custom_emoji_id="5971875759906626201",
         ),
         InlineKeyboardButton(
             text=f"{_UZ_MONTHS[month]} {year}",
             callback_data="noop",
         ),
         InlineKeyboardButton(
-            text="▶️",
+            text="Keyingi",
             callback_data=f"bk_cal:{next_y}:{next_m}",
+            icon_custom_emoji_id="5972181638887513495",
         ),
     )
-    kb.row(
-        *[
-            InlineKeyboardButton(text=d, callback_data="noop")
-            for d in ("Du", "Se", "Ch", "Pa", "Ju", "Sh", "Ya")
-        ]
-    )
 
-    for week in calendar.monthcalendar(year, month):
-        row_btns = []
-        for day in week:
-            if day == 0:
-                row_btns.append(InlineKeyboardButton(text=" ", callback_data="noop"))
-            else:
-                date_str = f"{year:04d}-{month:02d}-{day:02d}"
-                if date_str in backup_dates:
-                    row_btns.append(
-                        InlineKeyboardButton(
-                            text=f"{day} ✅",
-                            callback_data=f"bk_dl:{date_str}",
-                        )
-                    )
-                else:
-                    row_btns.append(
-                        InlineKeyboardButton(
-                            text=f"{day}",
-                            callback_data=f"bk_none:{date_str}",
-                        )
-                    )
-        kb.row(*row_btns)
+    _, num_days = calendar.monthrange(year, month)
+    days_row = []
+    for day in range(1, num_days + 1):
+        date_str = f"{year:04d}-{month:02d}-{day:02d}"
+        if date_str in backup_dates:
+            days_row.append(
+                InlineKeyboardButton(
+                    text=f"{day}",
+                    callback_data=f"bk_dl:{date_str}",
+                    style="success",
+                    icon_custom_emoji_id="5388863653468449825",
+                )
+            )
+        else:
+            days_row.append(
+                InlineKeyboardButton(
+                    text=f"{day}",
+                    callback_data=f"bk_none:{date_str}",
+                    icon_custom_emoji_id=_CAL_DIGIT_EMOJI_IDS[str(day)[0]],
+                )
+            )
+        if len(days_row) == 7:
+            kb.row(*days_row)
+            days_row = []
+    if days_row:
+        kb.row(*days_row)
 
     kb.row(
         InlineKeyboardButton(
             text="Hozir backup olish",
             callback_data=f"bk_now:{year}:{month}",
             style="primary",
-            icon_custom_emoji_id="5404637341769839442",
+            icon_custom_emoji_id="5388863653468449825",
         )
     )
     kb.row(

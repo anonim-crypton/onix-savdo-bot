@@ -25,6 +25,7 @@ from bot.keyboards import (
     cancel_kb,
     channel_confirm_kb,
     channels_manage_kb,
+    deal_claimed_kb,
     deal_manage_kb,
     helper_admin_detail_kb,
     helper_admins_list_kb,
@@ -269,14 +270,27 @@ async def claim_deal(
     e_usd = tg_emoji("5409048419211682843", "💵")
 
     e_lock = tg_emoji("5974123548220858209", "🔒")
-
-    if callback.message:
+    claimed_text = (
+        f"{e_lock}\u00A0 <b>Buyurtma #{deal_id} band qilindi</b>\n"
+        f"{e_adm}\u00A0 Admin: {format_user_link(user.id, await db.get_user(user.id))}\n"
+        f"{e_title}\u00A0 Akkaunt: #{deal['account_id']}"
+    )
+    claimed_kb = deal_claimed_kb()
+    msg_refs = await db.list_deal_messages(deal_id)
+    if msg_refs:
+        for c_id, m_id in msg_refs:
+            try:
+                await bot.edit_message_text(
+                    chat_id=c_id,
+                    message_id=m_id,
+                    text=claimed_text,
+                    reply_markup=claimed_kb,
+                )
+            except TelegramBadRequest:
+                pass
+    elif callback.message:
         try:
-            await callback.message.edit_text(
-                f"{e_lock}\u00A0 <b>Buyurtma #{deal_id} band qilindi</b>\n"
-                f"{e_adm}\u00A0 Admin: {format_user_link(user.id, await db.get_user(user.id))}\n"
-                f"{e_title}\u00A0 Akkaunt: #{deal['account_id']}"
-            )
+            await callback.message.edit_text(claimed_text, reply_markup=claimed_kb)
         except TelegramBadRequest:
             pass
 
@@ -1405,7 +1419,7 @@ async def _render_backup_calendar(
 ) -> None:
     dates = list_backup_dates(config.backup_dir)
     e_date = tg_emoji("5974359633983186708", "📅")
-    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_ok = tg_emoji("5388863653468449825", "✅")
     text = (
         f"{e_date}\u00A0 <b>Database Backup Kalendari</b>\n\n"
         f"• Har soatda avtomatik kunlik <code>.db</code> backup olinadi.\n"
