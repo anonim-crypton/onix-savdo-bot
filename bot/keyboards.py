@@ -486,10 +486,10 @@ def backup_calendar_kb(
 
     kb.row(
         InlineKeyboardButton(
-            text="Hozir backup olish",
+            text="Backup .db faylni yuklab olish",
             callback_data=f"bk_now:{year}:{month}",
             style="primary",
-            icon_custom_emoji_id="5388863653468449825",
+            icon_custom_emoji_id="5971952742900441015",
         )
     )
     kb.row(

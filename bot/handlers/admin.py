@@ -1459,9 +1459,17 @@ async def backup_now_cb(callback: CallbackQuery, config: Config) -> None:
         await callback.answer("Ruxsat yo'q", show_alert=True)
         return
     _, y_str, m_str = callback.data.split(":")
-    await create_daily_backup(config.db_path, config.backup_dir)
+    file_path = await create_daily_backup(config.db_path, config.backup_dir)
     await _render_backup_calendar(callback, int(y_str), int(m_str), config)
-    await callback.answer("Bugungi backup yangilandi ✅")
+    if callback.message and file_path.exists():
+        size_kb = max(1, file_path.stat().st_size // 1024)
+        date_str = file_path.stem
+        e_box = tg_emoji("5434124787632877388", "📦")
+        await callback.message.answer_document(
+            document=FSInputFile(str(file_path), filename=f"pubg_market_{date_str}.db"),
+            caption=f"{e_box}\u00A0 <b>Joriy backup:</b> <code>{date_str}</code> ({size_kb} KB)",
+        )
+    await callback.answer("Backup fayl yuborildi ✅")
 
 
 @router.callback_query(F.data.startswith("bk_none:"))
