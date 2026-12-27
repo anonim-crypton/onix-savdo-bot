@@ -45,13 +45,13 @@ async def cmd_start(
 async def _send_welcome(message: Message, adm: bool, config: Config) -> None:
     e_wave = tg_emoji("5787347261742649411", "👋")
     e_shield = tg_emoji("5402372176017927517", "🛡")
-    e_usd = tg_emoji("5409048419211682843", "💵")
+    e_safe = tg_emoji("5271586238556574482", "🛡")
     e_down = tg_emoji("5433679326509837124", "👇")
     await message.answer(
         f"{e_wave}\u00A0 <b>PUBG Akkaunt Savdo Botiga xush kelibsiz!</b>\n\n"
         "Bu yerda xavfsiz tarzda PUBG Mobile akkauntlarini sotishingiz yoki sotib olishingiz mumkin.\n"
         f"{e_shield}\u00A0 Barcha savdolar <b>faqat admin kafolati (smena)</b> orqali amalga oshiriladi.\n"
-        f"{e_usd}\u00A0 Xizmat haqi: har ikki tomondan <b>${config.service_fee_per_side}</b> dan.\n\n"
+        f"{e_safe}\u00A0 <b>Sifatli va xavfsiz smena qilib beramiz.</b>\n\n"
         f"Kerakli bo'limni tanlang {e_down}",
         reply_markup=main_menu_kb(adm),
     )
@@ -100,17 +100,17 @@ async def cancel_action(
 
 @router.message(F.text.in_({"Qoidalar va xizmat haqi", "ℹ️ Qoidalar va xizmat haqi"}))
 async def show_rules(message: Message, config: Config) -> None:
-    fee = config.service_fee_per_side
     e_title = tg_emoji("5434124787632877388", "📜")
     e_1 = tg_emoji("5431532418387455769", "1️⃣")
     e_2 = tg_emoji("5433806947168071951", "2️⃣")
     e_3 = tg_emoji("5434115626467632676", "3️⃣")
     e_4 = tg_emoji("5431825854848085115", "4️⃣")
+    e_safe = tg_emoji("5271586238556574482", "🛡")
     await message.answer(
         f"{e_title} <b>Bot qoidalari va xavfsizlik tartibi:</b>\n\n"
         f"{e_1} <b>Anonimlik:</b> E'lonlarda sotuvchining Telegram @username, telefon raqami yoki PUBG ID si ko'rsatilmaydi.\n"
         f"{e_2} <b>Toza e'lon:</b> Rasmlarda PUBG ID/nick ko'rinib qolmasin; qoidani buzgan e'lonlar o'chiriladi va egasi bloklanadi.\n"
-        f"{e_3} <b>Xizmat haqi:</b> Admin orqali smena (akkauntni o'tkazish) uchun sotuvchidan <b>${fee}</b> va xaridordan <b>${fee}</b> (jami <b>${fee * 2}</b>) olinadi.\n"
+        f"{e_3} <b>Smena va kelishuv:</b> {e_safe}\u00A0 Sifatli va xavfsiz smena qilib beramiz. Shartlar admin bilan shaxsiy chatda (lichkada) kelishiladi.\n"
         f"{e_4} <b>Taqiqlanadi:</b> Adminsiz kelishishga urinish, soxta chek yoki yolg'on ma'lumot berish — darhol bloklanishga olib keladi."
     )
 

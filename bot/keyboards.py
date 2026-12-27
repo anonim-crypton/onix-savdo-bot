@@ -272,7 +272,7 @@ def deal_manage_kb(deal_id: int, total_fee: int) -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
-                    text=f"Smena tugadi (+${total_fee})",
+                    text="Smena tugadi",
                     callback_data=f"deal_done:{deal_id}",
                     style="success",
                     icon_custom_emoji_id="5971815857997750999",

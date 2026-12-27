@@ -306,11 +306,10 @@ async def claim_deal(
     private_text = (
         f"{e_deal}\u00A0 <b>Siz Buyurtma #{deal_id} ni oldingiz!</b>\n\n"
         f"{e_title}\u00A0 <b>Akkaunt:</b> #{deal['account_id']} "
-        f"(${acc['price_usd'] if acc else '?'} | {acc['level'] if acc else '?'} LVL)\n"
-        f"{e_usd}\u00A0 <b>Komissiya:</b> ${config.service_fee_per_side} (xaridor) + ${config.service_fee_per_side} (sotuvchi) = <b>${deal['fee_total_usd']}</b>\n\n"
+        f"(${acc['price_usd'] if acc else '?'} | {acc['level'] if acc else '?'} LVL)\n\n"
         f"{e_adm}\u00A0 <b>Xaridor:</b> {format_user_link(deal['buyer_id'], buyer_row)}\n"
         f"{e_adm}\u00A0 <b>Sotuvchi:</b> {format_user_link(deal['seller_id'], seller_row)}{owner_line}\n\n"
-        "Ikkala tomon bilan bog'lanib, smena qilib bering va natijani belgilang:"
+        "Ikkala tomon bilan lichkada kelishib, smena qilib bering va natijani belgilang:"
     )
     try:
         await bot.send_message(
@@ -345,12 +344,9 @@ async def complete_deal(
 
     deal = await db.get_deal(deal_id)
     e_ok = tg_emoji("5971815857997750999", "✅")
-    e_date = tg_emoji("5974359633983186708", "📅")
-    e_usd = tg_emoji("5409048419211682843", "💵")
     if callback.message:
         await callback.message.edit_text(
-            f"{e_ok}\u00A0 <b>Buyurtma #{deal_id} MUVAFFAQIYATLI YOPILDI!</b>\n"
-            f"{e_usd}\u00A0 Komissiya: +${deal['fee_total_usd'] if deal else config.total_service_fee}"
+            f"{e_ok}\u00A0 <b>Buyurtma #{deal_id} MUVAFFAQIYATLI YOPILDI!</b>"
         )
     if deal:
         for uid in (deal["buyer_id"], deal["seller_id"]):
@@ -431,11 +427,9 @@ async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config
         await callback.answer("Siz hali birorta ham akkaunt sotmagansiz.", show_alert=True)
         return
 
-    total_fee = sum(int(s["fee_total_usd"]) for s in sold)
     e_ok = tg_emoji("5971815857997750999", "✅")
-    e_usd = tg_emoji("5409048419211682843", "💵")
     lines = [
-        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta | {e_usd}\u00A0 ${total_fee}):\n"
+        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta):\n"
     ]
     for s in sold[:15]:
         closed = (s.get("closed_at") or "")[:16]
@@ -999,11 +993,9 @@ async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config
         await callback.answer("Siz hali birorta ham akkaunt sotmagansiz.", show_alert=True)
         return
 
-    total_fee = sum(int(s["fee_total_usd"]) for s in sold)
     e_ok = tg_emoji("5971815857997750999", "✅")
-    e_usd = tg_emoji("5409048419211682843", "💵")
     lines = [
-        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta | {e_usd}\u00A0 ${total_fee}):\n"
+        f"{e_ok}\u00A0 <b>Siz sotgan akkauntlar</b> (jami: {len(sold)} ta):\n"
     ]
     for s in sold[:15]:
         closed = (s.get("closed_at") or "")[:16]

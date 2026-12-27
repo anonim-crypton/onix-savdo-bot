@@ -111,8 +111,9 @@ def format_account_caption(
         ]
     )
     if not for_moderation:
+        e_safe = tg_emoji("5271586238556574482", "🛡")
         lines.append(
-            f"{e_note}\u00A0 <i>Savdo faqat admin orqali (xizmat haqi: har ikki tomondan ${fee_per_side} dan).</i>"
+            f"{e_safe}\u00A0 <i>Sifatli va xavfsiz smena qilib beramiz.</i>"
         )
     return "\n".join(lines)
 

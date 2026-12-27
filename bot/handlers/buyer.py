@@ -242,13 +242,12 @@ async def request_buy(
     buyer_row = await db.get_user(user.id)
     seller_row = await db.get_user(acc["seller_id"])
     e_title = tg_emoji("5465645565503123133", "🎮")
-    e_usd = tg_emoji("5409048419211682843", "💵")
+    e_safe = tg_emoji("5271586238556574482", "🛡")
     e_user = tg_emoji("5972291697424473566", "👤")
     e_ok = tg_emoji("5971815857997750999", "✅")
     admin_text = (
         f"🆕 <b>Yangi buyurtma #{deal_id}</b>\n\n"
         f"{e_title}\u00A0 <b>Akkaunt:</b> #{acc['id']} (${acc['price_usd']} | {acc['level']} LVL)\n"
-        f"{e_usd}\u00A0 <b>Xizmat haqi:</b> ${config.service_fee_per_side} + ${config.service_fee_per_side} = <b>${config.total_service_fee}</b>\n"
         f"{e_user}\u00A0 <b>Xaridor:</b> {format_user_link(user.id, buyer_row)}\n"
         f"{e_user}\u00A0 <b>Sotuvchi:</b> {format_user_link(acc['seller_id'], seller_row)}\n\n"
         "<i>Birinchi bo'lib tugmani bosgan admin buyurtmani oladi:</i>"
@@ -283,5 +282,5 @@ async def request_buy(
             f"{e_ok}\u00A0 <b>Buyurtma #{deal_id} yaratildi!</b>\n"
             f"Akkaunt: <b>#{acc['id']}</b> (${acc['price_usd']})\n\n"
             "Bo'sh adminlardan biri tez orada siz bilan bog'lanadi va smena jarayonini boshlaydi.\n"
-            f"{e_usd}\u00A0 Xizmat haqi: har ikki tomondan ${config.service_fee_per_side} dan."
+            f"{e_safe}\u00A0 Sifatli va xavfsiz smena qilib beramiz."
         )
