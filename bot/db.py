@@ -95,11 +95,15 @@ class Database:
                 );
                 """
             )
-            # Eski bazalar uchun owner_username ustuni yo'q bo'lsa qo'shish
+            # Eski bazalar uchun yangi ustunlar yo'q bo'lsa qo'shish
             cur = await db.execute("PRAGMA table_info(accounts)")
             cols = {r[1] for r in await cur.fetchall()}
             if "owner_username" not in cols:
                 await db.execute("ALTER TABLE accounts ADD COLUMN owner_username TEXT")
+            if "collection_lvl" not in cols:
+                await db.execute("ALTER TABLE accounts ADD COLUMN collection_lvl INTEGER NOT NULL DEFAULT 0")
+            if "prokachka_cnt" not in cols:
+                await db.execute("ALTER TABLE accounts ADD COLUMN prokachka_cnt INTEGER NOT NULL DEFAULT 0")
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS deals (
@@ -343,15 +347,30 @@ class Database:
         description: str,
         photo_file_ids: list[str],
         owner_username: str | None = None,
+        collection_lvl: int = 0,
+        prokachka_cnt: int = 0,
     ) -> int:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("PRAGMA foreign_keys = ON;")
             cur = await db.execute(
                 """
-                INSERT INTO accounts (seller_id, price_usd, level, rp_info, links_info, description, owner_username, status)
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'approved')
+                INSERT INTO accounts (
+                    seller_id, price_usd, level, collection_lvl, prokachka_cnt,
+                    rp_info, links_info, description, owner_username, status
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')
                 """,
-                (seller_id, price_usd, level, rp_info, links_info, description, owner_username),
+                (
+                    seller_id,
+                    price_usd,
+                    level,
+                    collection_lvl,
+                    prokachka_cnt,
+                    rp_info,
+                    links_info,
+                    description,
+                    owner_username,
+                ),
             )
             account_id = cur.lastrowid
             for idx, file_id in enumerate(photo_file_ids):

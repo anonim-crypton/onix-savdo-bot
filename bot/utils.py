@@ -80,11 +80,19 @@ def format_account_caption(
         else f"{e_title}\u00A0 <b>PUBG Akkaunt #{acc['id']}</b>"
     )
 
+    col_lvl = acc.get("collection_lvl", 0) or 0
+    prok_cnt = acc.get("prokachka_cnt", 0) or 0
+    stats_parts = [f"{e_lvl}\u00A0 <b>LVL:</b> {acc['level']}"]
+    if col_lvl > 0:
+        stats_parts.append(f"<b>Kolleksiya:</b> {col_lvl}")
+    if prok_cnt > 0:
+        stats_parts.append(f"<b>Prokachka:</b> {prok_cnt}")
+
     lines = [
         header,
         f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
-        f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
-        f"{e_rp}\u00A0 <b>RP / Skinlar:</b> {rp}",
+        " | ".join(stats_parts),
+        f"{e_rp}\u00A0 <b>Skinlar / Jihozlar:</b>\n{rp}",
         f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}",
     ]
     if for_moderation and acc.get("owner_username"):
