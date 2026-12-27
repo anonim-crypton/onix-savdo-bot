@@ -5,7 +5,7 @@ import time
 from typing import Any, Awaitable, Callable, Dict
 
 from aiogram import BaseMiddleware
-from aiogram.types import CallbackQuery, FSInputFile, Message, TelegramObject
+from aiogram.types import CallbackQuery, FSInputFile, Message, ReplyKeyboardRemove, TelegramObject
 
 from bot.config import Config
 from bot.db import Database
@@ -57,11 +57,16 @@ class MaintenanceMiddleware(BaseMiddleware):
                 chat_id=target_chat,
                 photo=photo_arg,
                 caption=caption,
+                reply_markup=ReplyKeyboardRemove(),
             )
             if not photo_fid and sent.photo:
                 await db.set_setting("maintenance_photo_file_id", sent.photo[-1].file_id)
         except Exception:
-            await bot.send_message(chat_id=target_chat, text=caption)
+            await bot.send_message(
+                chat_id=target_chat,
+                text=caption,
+                reply_markup=ReplyKeyboardRemove(),
+            )
 
         if isinstance(event, CallbackQuery):
             await event.answer()
