@@ -93,100 +93,25 @@ def photos_upload_kb(count: int) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 
-POPULAR_GUNS = [
-    "M416 Lednik",
-    "M416 Shut",
-    "M416 Ninza",
-    "M416 Olov",
-    "M416 Suvli",
-    "UMP Lednik",
-    "AKM",
-    "Beril",
-    "SCAR-L",
-    "M24",
-    "AWM",
-    "P90",
-]
-
-POPULAR_OUTFITS = [
-    "Ultimate Mumiya",
-    "X-Suit Poseidon",
-    "X-Suit Pharaoh",
-    "X-Suit Ignis",
-    "X-Suit Dravuen",
-    "Old Qora Set",
-    "Old Ded Set",
-    "Mifik Strelok",
-    "Kapitan Set",
-    "S5 Soch",
-    "Bugatti",
-    "Lamborghini",
-]
-
-
-def _multi_select_kb(
-    items: list[str],
-    selected: set[int],
-    prefix: str,
-    extra_cb: str,
-    extra_label: str,
-    done_cb: str,
-    done_label: str,
-) -> InlineKeyboardMarkup:
-    kb = InlineKeyboardBuilder()
-    row: list[InlineKeyboardButton] = []
-    for idx, name in enumerate(items):
-        is_sel = idx in selected
-        btn = InlineKeyboardButton(
-            text=f"✓ {name}" if is_sel else name,
-            callback_data=f"{prefix}:{idx}",
-            style="success" if is_sel else None,
-        )
-        row.append(btn)
-        if len(row) == 2:
-            kb.row(*row)
-            row = []
-    if row:
-        kb.row(*row)
-    kb.row(
-        InlineKeyboardButton(
-            text=extra_label,
-            callback_data=extra_cb,
-            icon_custom_emoji_id="5974531823517050320",
-        )
-    )
-    kb.row(
-        InlineKeyboardButton(
-            text=done_label,
-            callback_data=done_cb,
-            style="primary",
-            icon_custom_emoji_id="5971815857997750999",
-        )
-    )
-    return kb.as_markup()
-
-
-def guns_select_kb(selected: set[int]) -> InlineKeyboardMarkup:
-    return _multi_select_kb(
-        POPULAR_GUNS,
-        selected,
-        prefix="sell_gun",
-        extra_cb="sell_gun_extra",
-        extra_label="Boshqa qurol qo'shish",
-        done_cb="sell_gun_done",
-        done_label="Keyingi (Kiyimlar)",
-    )
-
-
-def outfits_select_kb(selected: set[int]) -> InlineKeyboardMarkup:
-    return _multi_select_kb(
-        POPULAR_OUTFITS,
-        selected,
-        prefix="sell_out",
-        extra_cb="sell_out_extra",
-        extra_label="Boshqa kiyim / mifik qo'shish",
-        done_cb="sell_out_done",
-        done_label="Tayyor (Davom etish)",
+def skip_or_cancel_kb() -> ReplyKeyboardMarkup:
+    return ReplyKeyboardMarkup(
+        keyboard=[
+            [
+                KeyboardButton(
+                    text="O'tkazib yuborish",
+                    style="primary",
+                    icon_custom_emoji_id="5972181638887513495",
+                )
+            ],
+            [
+                KeyboardButton(
+                    text="Bekor qilish",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                )
+            ],
+        ],
+        resize_keyboard=True,
     )
 
 

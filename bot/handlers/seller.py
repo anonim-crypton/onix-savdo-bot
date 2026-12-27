@@ -12,15 +12,12 @@ from aiogram.types import CallbackQuery, InputMediaPhoto, Message
 from bot.config import Config
 from bot.db import Database
 from bot.keyboards import (
-    POPULAR_GUNS,
-    POPULAR_OUTFITS,
     cancel_kb,
     edit_account_fields_kb,
-    guns_select_kb,
     main_menu_kb,
     my_listings_kb,
-    outfits_select_kb,
     photos_upload_kb,
+    skip_or_cancel_kb,
 )
 from bot.utils import (
     format_account_caption,
@@ -48,9 +45,10 @@ class SellStates(StatesGroup):
     waiting_collection = State()
     waiting_prokachka = State()
     waiting_guns = State()
-    waiting_guns_extra = State()
-    waiting_outfits = State()
-    waiting_outfits_extra = State()
+    waiting_xsuits = State()
+    waiting_mythics = State()
+    waiting_supercars = State()
+    waiting_inventory_extra = State()
     waiting_links = State()
     waiting_description = State()
     waiting_owner_username = State()
@@ -195,9 +193,9 @@ async def process_level(message: Message, state: FSMContext) -> None:
 
     await state.update_data(level=int(raw))
     await state.set_state(SellStates.waiting_collection)
-    e_lvl = tg_emoji("5273766875057104174", "🏅")
+    e_col = tg_emoji("5974263637169152381", "🏆")
     await message.answer(
-        f"{e_lvl}\u00A0 <b>4-qadam: Kolleksiya darajasini kiriting</b> (masalan: <code>64</code>, yo'q bo'lsa <code>0</code>):"
+        f"{e_col}\u00A0 <b>4-qadam: Kolleksiya darajasini kiriting</b> (masalan: <code>64</code>, yo'q bo'lsa <code>0</code>):"
     )
 
 
@@ -212,8 +210,20 @@ async def process_collection(message: Message, state: FSMContext) -> None:
     await state.set_state(SellStates.waiting_prokachka)
     e_rp = tg_emoji("5375050398694388933", "🎖")
     await message.answer(
-        f"{e_rp}\u00A0 <b>5-qadam: Prokachka qurollar sonini kiriting</b> (masalan: <code>43</code>, yo'q bo'lsa <code>0</code>):"
+        f"{e_rp}\u00A0 <b>5-qadam: Prokachka / RP sonini kiriting</b> (masalan: <code>43</code>, yo'q bo'lsa <code>0</code>):"
     )
+
+
+def _split_items_lines(raw: str) -> list[str]:
+    if raw.strip().lower() in ("o'tkazib yuborish", "0", "yo'q", "yoq", "-"):
+        return []
+    items: list[str] = []
+    for line in raw.splitlines():
+        for part in line.split(","):
+            cleaned = sanitize_public_text(part).strip()
+            if cleaned and cleaned != "[yashirilgan]":
+                items.append(cleaned)
+    return items
 
 
 @router.message(SellStates.waiting_prokachka)
@@ -223,140 +233,99 @@ async def process_prokachka(message: Message, state: FSMContext) -> None:
         await message.answer("Iltimos, to'g'ri raqam kiriting (masalan: <code>43</code> yoki <code>0</code>).")
         return
 
-    await state.update_data(prokachka_cnt=int(raw), sel_guns=[], extra_guns="")
+    await state.update_data(prokachka_cnt=int(raw))
     await state.set_state(SellStates.waiting_guns)
     e_gun = tg_emoji("5226825352118021681", "🔫")
     await message.answer(
-        f"{e_gun}\u00A0 <b>6-qadam: Prokachka qurollarni belgilang</b> (bir nechta tanlash mumkin):",
-        reply_markup=guns_select_kb(set()),
+        f"{e_gun}\u00A0 <b>6-qadam: Qurollarni (prokachka qurollarni) yozing.</b>\n"
+        "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>M416 Lednik 7 lvl, UMP 4 lvl</code>).\n"
+        "Yo'q bo'lsa <b>«O'tkazib yuborish»</b> tugmasini bosing:",
+        reply_markup=skip_or_cancel_kb(),
     )
 
 
-@router.callback_query(SellStates.waiting_guns, F.data.startswith("sell_gun:"))
-async def toggle_gun(callback: CallbackQuery, state: FSMContext) -> None:
-    idx = int(callback.data.split(":")[1])
-    data = await state.get_data()
-    sel = set(data.get("sel_guns", []))
-    if idx in sel:
-        sel.remove(idx)
-    else:
-        sel.add(idx)
-    await state.update_data(sel_guns=sorted(sel))
-    if callback.message:
-        try:
-            await callback.message.edit_reply_markup(reply_markup=guns_select_kb(sel))
-        except TelegramBadRequest:
-            pass
-    await callback.answer()
-
-
-@router.callback_query(SellStates.waiting_guns, F.data == "sell_gun_extra")
-async def ask_extra_guns(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.set_state(SellStates.waiting_guns_extra)
-    if callback.message:
-        await callback.message.answer(
-            "Qo'shimcha qurollaringizni yozing (masalan: <code>Groza 4 lvl, MK14 4 lvl</code>):"
-        )
-    await callback.answer()
-
-
-@router.message(SellStates.waiting_guns_extra)
-async def save_extra_guns(message: Message, state: FSMContext) -> None:
-    extra = sanitize_public_text(message.text or "")[:200]
-    await state.update_data(extra_guns=extra)
-    await state.set_state(SellStates.waiting_guns)
-    data = await state.get_data()
-    sel = set(data.get("sel_guns", []))
-    await message.answer(
-        "✅ Qo'shimcha qurollar qo'shildi. Yana tanlang yoki «Keyingi (Kiyimlar)» ni bosing:",
-        reply_markup=guns_select_kb(sel),
-    )
-
-
-@router.callback_query(SellStates.waiting_guns, F.data == "sell_gun_done")
-async def finish_guns(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.update_data(sel_outfits=[], extra_outfits="")
-    await state.set_state(SellStates.waiting_outfits)
+@router.message(SellStates.waiting_guns)
+async def process_guns(message: Message, state: FSMContext) -> None:
+    items = _split_items_lines(message.text or "")
+    await state.update_data(guns_list=items)
+    await state.set_state(SellStates.waiting_xsuits)
     e_out = tg_emoji("5226819163070151475", "👑")
-    if callback.message:
-        await callback.message.answer(
-            f"{e_out}\u00A0 <b>7-qadam: Kiyimlar / X-Suit / Mifiklarni belgilang:</b>",
-            reply_markup=outfits_select_kb(set()),
-        )
-    await callback.answer()
-
-
-@router.callback_query(SellStates.waiting_outfits, F.data.startswith("sell_out:"))
-async def toggle_outfit(callback: CallbackQuery, state: FSMContext) -> None:
-    idx = int(callback.data.split(":")[1])
-    data = await state.get_data()
-    sel = set(data.get("sel_outfits", []))
-    if idx in sel:
-        sel.remove(idx)
-    else:
-        sel.add(idx)
-    await state.update_data(sel_outfits=sorted(sel))
-    if callback.message:
-        try:
-            await callback.message.edit_reply_markup(reply_markup=outfits_select_kb(sel))
-        except TelegramBadRequest:
-            pass
-    await callback.answer()
-
-
-@router.callback_query(SellStates.waiting_outfits, F.data == "sell_out_extra")
-async def ask_extra_outfits(callback: CallbackQuery, state: FSMContext) -> None:
-    await state.set_state(SellStates.waiting_outfits_extra)
-    if callback.message:
-        await callback.message.answer(
-            "Qo'shimcha kiyim / mifik / mashinalarni yozing:"
-        )
-    await callback.answer()
-
-
-@router.message(SellStates.waiting_outfits_extra)
-async def save_extra_outfits(message: Message, state: FSMContext) -> None:
-    extra = sanitize_public_text(message.text or "")[:200]
-    await state.update_data(extra_outfits=extra)
-    await state.set_state(SellStates.waiting_outfits)
-    data = await state.get_data()
-    sel = set(data.get("sel_outfits", []))
     await message.answer(
-        "✅ Qo'shimcha kiyimlar qo'shildi. Yana tanlang yoki «Tayyor (Davom etish)» ni bosing:",
-        reply_markup=outfits_select_kb(sel),
+        f"{e_out}\u00A0 <b>7-qadam: X-Suitlarni yozing.</b>\n"
+        "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>Poseidon 3 lvl, Ignis 2 lvl</code>).\n"
+        "Yo'q bo'lsa <b>«O'tkazib yuborish»</b> ni bosing:",
+        reply_markup=skip_or_cancel_kb(),
     )
 
 
-@router.callback_query(SellStates.waiting_outfits, F.data == "sell_out_done")
-async def finish_outfits(callback: CallbackQuery, state: FSMContext) -> None:
-    data = await state.get_data()
-    guns = [POPULAR_GUNS[i] for i in data.get("sel_guns", []) if 0 <= i < len(POPULAR_GUNS)]
-    if data.get("extra_guns"):
-        guns.append(data["extra_guns"])
-    outfits = [
-        POPULAR_OUTFITS[i]
-        for i in data.get("sel_outfits", [])
-        if 0 <= i < len(POPULAR_OUTFITS)
-    ]
-    if data.get("extra_outfits"):
-        outfits.append(data["extra_outfits"])
+@router.message(SellStates.waiting_xsuits)
+async def process_xsuits(message: Message, state: FSMContext) -> None:
+    items = _split_items_lines(message.text or "")
+    await state.update_data(xsuits_list=items)
+    await state.set_state(SellStates.waiting_mythics)
+    e_rp = tg_emoji("5375050398694388933", "✨")
+    await message.answer(
+        f"{e_rp}\u00A0 <b>8-qadam: Mifik kiyimlarni yozing.</b>\n"
+        "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>Mifik Strelok, Kapitan Set</code>).\n"
+        "Yo'q bo'lsa <b>«O'tkazib yuborish»</b> ni bosing:",
+        reply_markup=skip_or_cancel_kb(),
+    )
 
-    parts: list[str] = []
-    if guns:
-        parts.append("• Qurollar: " + ", ".join(guns))
-    if outfits:
-        parts.append("• Kiyimlar: " + ", ".join(outfits))
-    rp_info = "\n".join(parts) if parts else "Oddiy akkaunt"
-    await state.update_data(rp_info=rp_info[:600])
+
+@router.message(SellStates.waiting_mythics)
+async def process_mythics(message: Message, state: FSMContext) -> None:
+    items = _split_items_lines(message.text or "")
+    await state.update_data(mythics_list=items)
+    await state.set_state(SellStates.waiting_supercars)
+    await message.answer(
+        "🏎\u00A0 <b>9-qadam: Super car mashinalarni yozing.</b>\n"
+        "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>Bugatti, Lamborghini</code>).\n"
+        "Yo'q bo'lsa <b>«O'tkazib yuborish»</b> ni bosing:",
+        reply_markup=skip_or_cancel_kb(),
+    )
+
+
+@router.message(SellStates.waiting_supercars)
+async def process_supercars(message: Message, state: FSMContext) -> None:
+    items = _split_items_lines(message.text or "")
+    await state.update_data(supercars_list=items)
+    await state.set_state(SellStates.waiting_inventory_extra)
+    await message.answer(
+        "🎒\u00A0 <b>10-qadam: Inventardagi qo'shimcha narsalarni yozing.</b>\n"
+        "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>3 ta material, S5 soch</code>).\n"
+        "Yo'q bo'lsa <b>«O'tkazib yuborish»</b> ni bosing:",
+        reply_markup=skip_or_cancel_kb(),
+    )
+
+
+@router.message(SellStates.waiting_inventory_extra)
+async def process_inventory_extra(message: Message, state: FSMContext) -> None:
+    extra_items = _split_items_lines(message.text or "")
+    data = await state.get_data()
+
+    sections: list[str] = []
+    sec_defs = [
+        ("🔫 QUROLLAR:", data.get("guns_list", [])),
+        ("👑 X-SUITLAR:", data.get("xsuits_list", [])),
+        ("✨ MIFIK KIYIMLAR:", data.get("mythics_list", [])),
+        ("🏎 SUPER CAR:", data.get("supercars_list", [])),
+        ("🎒 QO'SHIMCHA:", extra_items),
+    ]
+    for title, items in sec_defs:
+        if items:
+            block = [title] + [f"• {item}" for item in items]
+            sections.append("\n".join(block))
+
+    rp_info = "\n───────────────\n".join(sections) if sections else "• Oddiy akkaunt"
+    await state.update_data(rp_info=rp_info[:1500])
 
     await state.set_state(SellStates.waiting_links)
     e_links = tg_emoji("6276229331618372151", "🔗")
-    if callback.message:
-        await callback.message.answer(
-            f"{e_links}\u00A0 <b>8-qadam: Akkaunt qaysi tarmoqlarga ulangan?</b>\n"
-            "Masalan: <code>Faqat Google va Email</code> yoki <code>Twitter + VK (toza)</code>"
-        )
-    await callback.answer()
+    await message.answer(
+        f"{e_links}\u00A0 <b>11-qadam: Akkaunt qaysi tarmoqlarga ulangan?</b>\n"
+        "Masalan: <code>Faqat Google va Email</code> yoki <code>Twitter + VK (toza)</code>",
+        reply_markup=cancel_kb(),
+    )
 
 
 @router.message(SellStates.waiting_links)
@@ -371,7 +340,7 @@ async def process_links(message: Message, state: FSMContext) -> None:
     e_user = tg_emoji("5404630293728503436", "👤")
     e_warn = tg_emoji("5211198457208926225", "⚠️")
     await message.answer(
-        f"{e_user}\u00A0 <b>9-qadam: Akkaunt egasining Telegram @username ini kiriting.</b>\n"
+        f"{e_user}\u00A0 <b>12-qadam: Akkaunt egasining Telegram @username ini kiriting.</b>\n"
         f"{e_warn}\u00A0 Faqat <b>@</b> bilan boshlanadigan username yozing (masalan: <code>@pubg_user</code>). "
         "Telefon raqami (+998, 77, 94, 50...) yozish mumkin emas!"
     )
@@ -394,7 +363,7 @@ async def process_owner_username(
     await state.set_state(SellStates.waiting_description)
     e_desc = tg_emoji("5438598588777130209", "📝")
     await message.answer(
-        f"{e_desc}\u00A0 <b>10-qadam: Qo'shimcha tavsif yozing.</b>"
+        f"{e_desc}\u00A0 <b>13-qadam: Qo'shimcha tavsif yozing.</b>"
     )
 
 

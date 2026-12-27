@@ -63,6 +63,7 @@ def format_account_caption(
     e_title = tg_emoji("5465645565503123133", "🎮")
     e_price = tg_emoji("5409048419211682843", "💵")
     e_lvl = tg_emoji("5273766875057104174", "🏅")
+    e_col = tg_emoji("5974263637169152381", "🏆")
     e_rp = (
         f"{tg_emoji('5375050398694388933', '🎖')}"
         f"{tg_emoji('5226825352118021681', '✨')}"
@@ -82,19 +83,22 @@ def format_account_caption(
 
     col_lvl = acc.get("collection_lvl", 0) or 0
     prok_cnt = acc.get("prokachka_cnt", 0) or 0
-    stats_parts = [f"{e_lvl}\u00A0 <b>LVL:</b> {acc['level']}"]
-    if col_lvl > 0:
-        stats_parts.append(f"<b>Kolleksiya:</b> {col_lvl}")
-    if prok_cnt > 0:
-        stats_parts.append(f"<b>Prokachka:</b> {prok_cnt}")
 
     lines = [
         header,
         f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
-        " | ".join(stats_parts),
-        f"{e_rp}\u00A0 <b>Skinlar / Jihozlar:</b>\n{rp}",
-        f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}",
+        f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
     ]
+    if col_lvl > 0:
+        lines.append(f"{e_col}\u00A0 <b>Kolleksiya:</b> {col_lvl}")
+    if prok_cnt > 0:
+        lines.append(f"{e_rp}\u00A0 <b>RP / Prokachka:</b> {prok_cnt}")
+    else:
+        lines.append(f"{e_rp}\u00A0 <b>RP / Jihozlar:</b>")
+
+    lines.append(rp)
+    lines.append("───────────────")
+    lines.append(f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}")
     if for_moderation and acc.get("owner_username"):
         lines.append(
             f"{e_owner}\u00A0 <b>Joylovchi:</b> {html.escape(acc['owner_username'])}"
