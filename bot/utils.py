@@ -138,7 +138,6 @@ def format_account_caption(
         [
             f"{e_desc}\u00A0 <b>Tavsif:</b>\n{desc}",
             "",
-            f"{e_photo}\u00A0 <b>Rasmlar:</b> {max(total, 1)} ta",
         ]
     )
     if not for_moderation:
