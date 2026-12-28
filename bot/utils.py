@@ -130,7 +130,7 @@ def format_account_caption(
     lines.append(rp)
     lines.append("───────────────")
     lines.append(f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}")
-    if for_moderation and acc.get("owner_username"):
+    if acc.get("owner_username"):
         lines.append(
             f"{e_owner}\u00A0 <b>Joylovchi:</b> {html.escape(acc['owner_username'])}"
         )

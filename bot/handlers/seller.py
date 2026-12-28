@@ -374,7 +374,7 @@ async def process_description(
     if not user:
         return
 
-    desc = sanitize_public_text(message.text or "")
+    desc = (message.text or "").strip()
     if len(desc) < 3:
         await message.answer("Iltimos, qisqacha tavsif yozing.")
         return
@@ -610,7 +610,7 @@ async def edit_my_listing_field_finish(
             return
         value = int(raw)
     else:
-        sanitized = sanitize_public_text(raw)
+        sanitized = raw.strip() if field == "desc" else sanitize_public_text(raw)
         if len(sanitized) < 2:
             await message.answer("Matn juda qisqa, qaytadan kiriting.")
             return
