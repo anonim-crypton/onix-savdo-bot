@@ -79,21 +79,35 @@ async def _send_account_album(
     fee_per_side: int,
 ) -> None:
     caption = format_account_caption(acc, fee_per_side=fee_per_side)
-    media = [
-        InputMediaPhoto(
-            media=fid,
-            caption=caption if idx == 0 else None,
-            parse_mode="HTML" if idx == 0 else None,
+    kb = buyer_carousel_kb(acc_idx, total_accs, acc["id"])
+    photos = acc["photos"][:10]
+
+    if len(photos) == 1 and len(caption) <= 1024:
+        sent_one = await bot.send_photo(
+            chat_id=chat_id,
+            photo=photos[0],
+            caption=caption,
+            parse_mode="HTML",
+            reply_markup=kb,
         )
-        for idx, fid in enumerate(acc["photos"][:10])
-    ]
-    sent_album = await bot.send_media_group(chat_id=chat_id, media=media)
+        await state.update_data(last_msg_ids=[sent_one.message_id])
+        return
+
+    if len(photos) == 1:
+        sent_one = await bot.send_photo(chat_id=chat_id, photo=photos[0])
+        album_ids = [sent_one.message_id]
+    else:
+        media = [InputMediaPhoto(media=fid) for fid in photos]
+        sent_album = await bot.send_media_group(chat_id=chat_id, media=media)
+        album_ids = [m.message_id for m in sent_album]
+
     ctrl_msg = await bot.send_message(
         chat_id=chat_id,
-        text="·",
-        reply_markup=buyer_carousel_kb(acc_idx, total_accs, acc["id"]),
+        text=caption,
+        parse_mode="HTML",
+        reply_markup=kb,
     )
-    await state.update_data(last_msg_ids=[m.message_id for m in sent_album] + [ctrl_msg.message_id])
+    await state.update_data(last_msg_ids=album_ids + [ctrl_msg.message_id])
 
 
 @router.message(BuyStates.waiting_keyword)
