@@ -90,7 +90,7 @@ async def _send_account_album(
     sent_album = await bot.send_media_group(chat_id=chat_id, media=media)
     ctrl_msg = await bot.send_message(
         chat_id=chat_id,
-        text="⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯",
+        text="\u3164",
         reply_markup=buyer_carousel_kb(acc_idx, total_accs, acc["id"]),
     )
     await state.update_data(last_msg_ids=[m.message_id for m in sent_album] + [ctrl_msg.message_id])

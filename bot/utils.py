@@ -64,30 +64,46 @@ def format_account_caption(
     e_price = tg_emoji("5409048419211682843", "💵")
     e_lvl = tg_emoji("5273766875057104174", "🏅")
     e_col = tg_emoji("5974263637169152381", "🏆")
-    e_rp = (
-        f"{tg_emoji('5375050398694388933', '🎖')}"
-        f"{tg_emoji('5226825352118021681', '✨')}"
-        f"{tg_emoji('5226819163070151475', '🔥')}"
+    e_rp = tg_emoji("5375050398694388933", "🎖")
+    e_gun = tg_emoji("5226825352118021681", "🔫")
+    e_xsuit = tg_emoji("5226819163070151475", "👑")
+    e_mythic = tg_emoji("5373027718206089176", "✨")
+    e_car = tg_emoji("5204041461145823165", "🏎")
+    e_extra = tg_emoji("5339237110249430878", "🎒")
+
+    rp = (
+        rp.replace("🔫 QUROLLAR:", f"{e_gun}\u00A0 <b>QUROLLAR:</b>")
+        .replace("👑 X-SUITLAR:", f"{e_xsuit}\u00A0 <b>X-SUITLAR:</b>")
+        .replace("✨ MIFIK KIYIMLAR:", f"{e_mythic}\u00A0 <b>MIFIK KIYIMLAR:</b>")
+        .replace("🏎 SUPER CAR:", f"{e_car}\u00A0 <b>SUPER CAR:</b>")
+        .replace("🎒 QO'SHIMCHA:", f"{e_extra}\u00A0 <b>QO'SHIMCHA:</b>")
     )
+
     e_links = tg_emoji("6276229331618372151", "🔗")
     e_owner = tg_emoji("5404630293728503436", "👤")
     e_desc = tg_emoji("5438598588777130209", "📝")
     e_photo = tg_emoji("5438256705085400686", "🖼")
     e_note = tg_emoji("5211198457208926225", "🛡")
 
-    banner_top_emojis = "\u00A0 ".join(
-        tg_emoji(eid, "✨")
-        for eid in (
-            "5377777952035455712",
-            "5375251025206721299",
-            "5375544105185066508",
-            "5375255702426107710",
-            "5375384929402108702",
-            "5375458772774828569",
-            "5375352210341249457",
-            "5375374196278835986",
+    onix_emojis = " ".join(
+        tg_emoji(eid, ch)
+        for eid, ch in (
+            ("5377777952035455712", "O"),
+            ("5375251025206721299", "N"),
+            ("5375544105185066508", "I"),
+            ("5375255702426107710", "X"),
         )
     )
+    sale_emojis = " ".join(
+        tg_emoji(eid, ch)
+        for eid, ch in (
+            ("5375384929402108702", "S"),
+            ("5375458772774828569", "A"),
+            ("5375352210341249457", "L"),
+            ("5375374196278835986", "E"),
+        )
+    )
+    banner_top_emojis = f"{onix_emojis}\u00A0\u00A0\u00A0{sale_emojis}"
 
     header = (
         f"{e_note}\u00A0 <b>MODERATSIYA — Akkaunt #{acc['id']}</b>"
@@ -99,7 +115,7 @@ def format_account_caption(
     prok_cnt = acc.get("prokachka_cnt", 0) or 0
 
     lines = [
-        *([banner_top_emojis] if not for_moderation else []),
+        *([banner_top_emojis, ""] if not for_moderation else []),
         header,
         f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
         f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
