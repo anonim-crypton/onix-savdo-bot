@@ -177,8 +177,8 @@ def buyer_carousel_kb(
 ) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
 
-    # 1-qator: Akkauntlar orasida o'tish
-    if total_accs > 1:
+    # 1-qator: Akkauntlar orasida o'tish (e'lon 1 ta bo'lsa ham ko'rinadi)
+    if total_accs >= 1:
         prev_a = (acc_idx - 1) % total_accs
         next_a = (acc_idx + 1) % total_accs
         kb.row(

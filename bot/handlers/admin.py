@@ -1675,13 +1675,37 @@ async def maintenance_activate_custom(
     await _render_maintenance_menu(message, db)
 
 
+async def _broadcast_maintenance_finished(
+    bot: Bot, db: Database, config: Config
+) -> None:
+    all_admin_ids = set(await db.get_all_admin_ids(config.super_admin_ids))
+    user_ids = set(await db.list_all_user_ids()) | all_admin_ids
+    user_ids.discard(config.owner_id)
+
+    e_done = tg_emoji("5971815857997750999", "✅")
+    text = f"{e_done}\u00A0 <b>Texnik ish yakunlandi, endi bemalol botdan foydalanishingiz mumkin!</b>"
+
+    for uid in user_ids:
+        try:
+            adm = uid in all_admin_ids
+            await bot.send_message(
+                chat_id=uid,
+                text=text,
+                reply_markup=main_menu_kb(adm),
+            )
+        except Exception:
+            pass
+        await asyncio.sleep(0.05)
+
+
 @router.callback_query(F.data == "mnt:off")
 async def maintenance_turn_off(
-    callback: CallbackQuery, db: Database, config: Config
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
 ) -> None:
     if not callback.from_user or not is_owner(callback.from_user.id, config):
         await callback.answer("Ruxsat yo'q", show_alert=True)
         return
     await db.set_maintenance_state(enabled=False)
+    asyncio.create_task(_broadcast_maintenance_finished(bot, db, config))
     await _render_maintenance_menu(callback, db)
     await callback.answer("Texnik ish rejimi o'chirildi ✅")
