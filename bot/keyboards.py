@@ -702,14 +702,28 @@ def broadcast_confirm_kb() -> InlineKeyboardMarkup:
     )
 
 
-def build_custom_url_kb(buttons: list[tuple[str, str]]) -> InlineKeyboardMarkup | None:
+def build_custom_url_kb(
+    buttons: list[tuple[str, str]] | list[tuple[str, str, str | None]] | list[list[Any]]
+) -> InlineKeyboardMarkup | None:
     if not buttons:
         return None
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text=label, url=url)] for label, url in buttons
-        ]
-    )
+    rows: list[list[InlineKeyboardButton]] = []
+    for item in buttons:
+        if len(item) >= 3:
+            label, url, emoji_id = item[0], item[1], item[2]
+        else:
+            label, url = item[0], item[1]
+            emoji_id = None
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=label,
+                    url=url,
+                    icon_custom_emoji_id=emoji_id if emoji_id else None,
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def support_type_kb() -> InlineKeyboardMarkup:

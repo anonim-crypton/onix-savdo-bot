@@ -1285,17 +1285,58 @@ async def broadcast_receive_content(
     )
 
 
-def _parse_url_buttons(raw: str) -> list[tuple[str, str]]:
-    buttons: list[tuple[str, str]] = []
-    for line in raw.splitlines():
-        line = line.strip()
+def _parse_url_buttons(
+    raw: str, entities: list[Any] | None = None
+) -> list[tuple[str, str, str | None]]:
+    custom_emojis = [
+        e
+        for e in (entities or [])
+        if getattr(e, "type", None) == "custom_emoji"
+        and getattr(e, "custom_emoji_id", None)
+    ]
+    buttons: list[tuple[str, str, str | None]] = []
+    pos_utf16 = 0
+    for raw_line in raw.split("\n"):
+        line_utf16_len = len(raw_line.encode("utf-16-le")) // 2
+        line_start = pos_utf16
+        pos_utf16 += line_utf16_len + 1
+
+        line = raw_line.strip()
         if "-" not in line:
             continue
-        label, url = line.split("-", 1)
-        label = label.strip()
-        url = url.strip()
-        if label and (url.startswith("https://") or url.startswith("http://")):
-            buttons.append((label[:40], url))
+
+        lead_ws = len(raw_line) - len(raw_line.lstrip())
+        lead_utf16 = len(raw_line[:lead_ws].encode("utf-16-le")) // 2
+
+        label_part, url_part = line.split("-", 1)
+        label = label_part.strip()
+        url = url_part.strip()
+        if not label or not (url.startswith("https://") or url.startswith("http://")):
+            continue
+
+        label_utf16_start = line_start + lead_utf16
+        label_utf16_end = label_utf16_start + len(label_part.encode("utf-16-le")) // 2
+
+        emoji_id: str | None = None
+        for ent in custom_emojis:
+            if (
+                label_utf16_start <= ent.offset
+                and (ent.offset + ent.length) <= label_utf16_end
+            ):
+                emoji_id = ent.custom_emoji_id
+                rel_start = ent.offset - label_utf16_start
+                rel_end = rel_start + ent.length
+                u16 = label_part.encode("utf-16-le")
+                stripped_part = (
+                    (u16[: rel_start * 2] + u16[rel_end * 2 :])
+                    .decode("utf-16-le")
+                    .strip()
+                )
+                if stripped_part:
+                    label = stripped_part
+                break
+
+        buttons.append((label[:40], url, emoji_id))
     return buttons
 
 
@@ -1316,7 +1357,7 @@ async def broadcast_receive_buttons(
 ) -> None:
     if not message.from_user or not is_super_admin(message.from_user.id, config):
         return
-    buttons = _parse_url_buttons(message.text or "")
+    buttons = _parse_url_buttons(message.text or "", message.entities)
     if not buttons:
         await message.answer(
             "❌ Tugma formati noto'g'ri. Namuna:\n<code>Kanalimiz - https://t.me/kanalim</code>\n\n"
