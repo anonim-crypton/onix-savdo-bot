@@ -32,6 +32,7 @@ from bot.keyboards import (
     main_menu_kb,
     maintenance_menu_kb,
     maintenance_text_choice_kb,
+    owner_list_nav_kb,
     user_account_photos_kb,
     user_detail_kb,
     users_list_kb,
@@ -640,18 +641,22 @@ async def finish_user_dm(
     if not target_id:
         return
 
+    sig = "Texnik yordamchi" if is_owner(message.from_user.id, config) else "Admin"
     try:
         if message.text and not message.photo and not message.video:
             e_head = tg_emoji("5402494419377111797", "💬")
             await bot.send_message(
                 chat_id=int(target_id),
-                text=f"{e_head}\u00A0 <b>Admin xabari:</b>\n\n{html.escape(message.text)}",
+                text=f"{e_head}\u00A0 <b>Admin xabari:</b>\n\n{html.escape(message.text)}\n\n— <i>{sig}</i>",
             )
         else:
+            cap = ((html.escape(message.caption) + "\n\n") if message.caption else "") + f"— <i>{sig}</i>"
             await bot.copy_message(
                 chat_id=int(target_id),
                 from_chat_id=message.chat.id,
                 message_id=message.message_id,
+                caption=cap,
+                parse_mode="HTML",
             )
         e_ok = tg_emoji("5404637341769839442", "✅")
         await message.answer(
@@ -801,6 +806,8 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
         return
 
     uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
+    is_banned = bool(adm.get("is_banned"))
+    status_str = "⛔ Bloklangan" if is_banned else "✅ Faol"
     e_adm = tg_emoji("5972291697424473566", "👨‍💼")
     e_links = tg_emoji("6276229331618372151", "🔗")
     e_ok = tg_emoji("5971815857997750999", "✅")
@@ -811,6 +818,7 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
         f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
         f"{e_adm}\u00A0 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
         f"{e_links}\u00A0 <b>Username:</b> {uname}\n"
+        f"🔒 <b>Holati:</b> {status_str}\n"
         f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
         f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
         f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
@@ -819,13 +827,56 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
     if callback.message:
         try:
             await callback.message.edit_text(
-                text, reply_markup=helper_admin_detail_kb(target_id)
+                text, reply_markup=helper_admin_detail_kb(target_id, is_banned)
             )
         except TelegramBadRequest:
             await callback.message.answer(
-                text, reply_markup=helper_admin_detail_kb(target_id)
+                text, reply_markup=helper_admin_detail_kb(target_id, is_banned)
             )
     await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ha_ban:"))
+async def toggle_helper_ban(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q!", show_alert=True)
+        return
+
+    _, uid_str, ban_str = callback.data.split(":")
+    target_id = int(uid_str)
+    ban = ban_str == "1"
+    await db.set_ban(target_id, ban)
+
+    adm = await db.get_helper_admin_details(target_id)
+    if adm and callback.message:
+        uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
+        is_banned = bool(adm.get("is_banned"))
+        status_str = "⛔ Bloklangan" if is_banned else "✅ Faol"
+        e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+        e_links = tg_emoji("6276229331618372151", "🔗")
+        e_ok = tg_emoji("5971815857997750999", "✅")
+        e_date = tg_emoji("5974359633983186708", "📅")
+        e_usd = tg_emoji("5409048419211682843", "💵")
+        text = (
+            f"{e_adm}\u00A0 <b>Yordamchi admin ma'lumotlari</b>\n\n"
+            f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
+            f"{e_adm}\u00A0 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
+            f"{e_links}\u00A0 <b>Username:</b> {uname}\n"
+            f"🔒 <b>Holati:</b> {status_str}\n"
+            f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
+            f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
+            f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
+            f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> ${adm['earned']}"
+        )
+        try:
+            await callback.message.edit_text(
+                text, reply_markup=helper_admin_detail_kb(target_id, is_banned)
+            )
+        except TelegramBadRequest:
+            pass
+    await callback.answer("Bloklandi ⛔" if ban else "Blokdan chiqarildi ✅")
 
 
 @router.callback_query(F.data.startswith("ha_del:"))
@@ -1270,9 +1321,20 @@ async def broadcast_receive_content(
 ) -> None:
     if not message.from_user or not is_super_admin(message.from_user.id, config):
         return
+    is_text = bool(
+        message.text
+        and not message.photo
+        and not message.video
+        and not message.document
+        and not message.animation
+    )
+    sig = "Texnik yordamchi" if is_owner(message.from_user.id, config) else "Admin"
     await state.update_data(
         bc_chat_id=message.chat.id,
         bc_message_id=message.message_id,
+        bc_kind="text" if is_text else "media",
+        bc_html=message.html_text or "",
+        bc_sig=sig,
     )
     await state.set_state(AdminStates.waiting_broadcast_buttons)
     await message.answer(
@@ -1377,19 +1439,34 @@ async def _show_broadcast_preview(
     data = await state.get_data()
     src_chat = data.get("bc_chat_id")
     src_msg = data.get("bc_message_id")
+    bc_kind = data.get("bc_kind", "media")
+    bc_html = data.get("bc_html", "")
+    bc_sig = data.get("bc_sig", "Admin")
     buttons = data.get("bc_buttons", [])
     if not src_chat or not src_msg:
         await target_msg.answer("Xabar topilmadi, qaytadan urinib ko'ring.")
         await state.clear()
         return
 
+    markup = build_custom_url_kb(buttons)
+    signed_html = (f"{bc_html}\n\n" if bc_html else "") + f"— <i>{bc_sig}</i>"
     await target_msg.answer("👀 <b>Ko'rinishi (Preview):</b>")
-    await bot.copy_message(
-        chat_id=target_msg.chat.id,
-        from_chat_id=src_chat,
-        message_id=src_msg,
-        reply_markup=build_custom_url_kb(buttons),
-    )
+    if bc_kind == "text":
+        await bot.send_message(
+            chat_id=target_msg.chat.id,
+            text=signed_html,
+            parse_mode="HTML",
+            reply_markup=markup,
+        )
+    else:
+        await bot.copy_message(
+            chat_id=target_msg.chat.id,
+            from_chat_id=src_chat,
+            message_id=src_msg,
+            caption=signed_html,
+            parse_mode="HTML",
+            reply_markup=markup,
+        )
     await target_msg.answer(
         "Shu xabarni barcha foydalanuvchilarga yuboramizmi?",
         reply_markup=broadcast_confirm_kb(),
@@ -1407,6 +1484,9 @@ async def broadcast_send_all(
     data = await state.get_data()
     src_chat = data.get("bc_chat_id")
     src_msg = data.get("bc_message_id")
+    bc_kind = data.get("bc_kind", "media")
+    bc_html = data.get("bc_html", "")
+    bc_sig = data.get("bc_sig", "Admin")
     buttons = data.get("bc_buttons", [])
     await state.clear()
 
@@ -1416,6 +1496,7 @@ async def broadcast_send_all(
 
     user_ids = await db.list_all_user_ids()
     markup = build_custom_url_kb(buttons)
+    signed_html = (f"{bc_html}\n\n" if bc_html else "") + f"— <i>{bc_sig}</i>"
     await callback.answer("Yuborish boshlandi...")
 
     if callback.message:
@@ -1427,12 +1508,22 @@ async def broadcast_send_all(
     failed = 0
     for uid in user_ids:
         try:
-            await bot.copy_message(
-                chat_id=uid,
-                from_chat_id=src_chat,
-                message_id=src_msg,
-                reply_markup=markup,
-            )
+            if bc_kind == "text":
+                await bot.send_message(
+                    chat_id=uid,
+                    text=signed_html,
+                    parse_mode="HTML",
+                    reply_markup=markup,
+                )
+            else:
+                await bot.copy_message(
+                    chat_id=uid,
+                    from_chat_id=src_chat,
+                    message_id=src_msg,
+                    caption=signed_html,
+                    parse_mode="HTML",
+                    reply_markup=markup,
+                )
             sent += 1
         except Exception:
             failed += 1
@@ -1750,3 +1841,120 @@ async def maintenance_turn_off(
     asyncio.create_task(_broadcast_maintenance_finished(bot, db, config))
     await _render_maintenance_menu(callback, db)
     await callback.answer("Texnik ish rejimi o'chirildi ✅")
+
+
+# ==================== OWNER ONLY: FAOL E'LONLAR & ZAKAZLAR RO'YXATI ====================
+
+
+@router.callback_query(F.data.startswith("own_acc:"))
+async def owner_list_accounts(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat asosiy egasi ko'ra oladi!", show_alert=True)
+        return
+
+    _, status, page_str = callback.data.split(":")
+    page = max(0, int(page_str))
+    per_page = 10
+    rows, total = await db.list_accounts_by_status(
+        status, offset=page * per_page, limit=per_page
+    )
+    total_pages = max(1, (total + per_page - 1) // per_page)
+
+    e_title = tg_emoji("5465645565503123133", "🎮")
+    lines = [f"{e_title}\u00A0 <b>Botdagi faol e'lonlar ({total} ta):</b>\n"]
+    if not rows:
+        lines.append("<i>Hozircha faol e'lonlar yo'q.</i>")
+    else:
+        for r in rows:
+            seller = (
+                f"@{html.escape(r['seller_username'])}"
+                if r.get("seller_username")
+                else f"ID {r['seller_id']}"
+            )
+            owner_u = (
+                f" | Ega: {html.escape(r['owner_username'])}"
+                if r.get("owner_username")
+                else ""
+            )
+            lines.append(
+                f"• <b>#{r['id']}</b> — ${r['price_usd']} | {r['level']} LVL | Sotuvchi: {seller}{owner_u}"
+            )
+
+    text = "\n".join(lines)
+    kb = owner_list_nav_kb(f"own_acc:{status}", page, total_pages)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("own_deal:"))
+async def owner_list_deals(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat asosiy egasi ko'ra oladi!", show_alert=True)
+        return
+
+    _, kind, page_str = callback.data.split(":")
+    page = max(0, int(page_str))
+    per_page = 10
+
+    if kind == "completed":
+        statuses: tuple[str, ...] = ("completed",)
+        title = "✅ <b>Yakunlangan zakazlar</b>"
+    else:
+        statuses = ("cancelled", "open", "in_progress")
+        title = "❌ <b>Rad etilgan va yakunlanmagan zakazlar</b>"
+
+    rows, total = await db.list_deals_by_statuses(
+        statuses, offset=page * per_page, limit=per_page
+    )
+    total_pages = max(1, (total + per_page - 1) // per_page)
+
+    status_labels = {
+        "completed": "Yakunlangan",
+        "cancelled": "Rad etilgan",
+        "open": "Kutilmoqda",
+        "in_progress": "Jarayonda",
+    }
+
+    lines = [f"{title} ({total} ta):\n"]
+    if not rows:
+        lines.append("<i>Hozircha bu ro'yxat bo'sh.</i>")
+    else:
+        for r in rows:
+            st = status_labels.get(r["status"], r["status"])
+            buyer = (
+                f"@{html.escape(r['buyer_username'])}"
+                if r.get("buyer_username")
+                else f"ID {r['buyer_id']}"
+            )
+            seller = (
+                f"@{html.escape(r['seller_username'])}"
+                if r.get("seller_username")
+                else f"ID {r['seller_id']}"
+            )
+            adm = (
+                f"@{html.escape(r['admin_username'])}"
+                if r.get("admin_username")
+                else (f"ID {r['admin_id']}" if r.get("admin_id") else "biriktirilmagan")
+            )
+            price = r.get("price_usd") or 0
+            lines.append(
+                f"• <b>Bitim #{r['id']}</b> [{st}] — Akk #{r['account_id']} (${price})\n"
+                f"  👤 Xaridor: {buyer} | Sotuvchi: {seller} | Admin: {adm}"
+            )
+
+    text = "\n".join(lines)
+    kb = owner_list_nav_kb(f"own_deal:{kind}", page, total_pages)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()

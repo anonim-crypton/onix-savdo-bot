@@ -280,6 +280,8 @@ async def request_buy(
             pass
     else:
         for adm_id in await db.get_all_admin_ids(config.super_admin_ids):
+            if adm_id == config.owner_id:
+                continue
             try:
                 msg = await bot.send_message(
                     chat_id=adm_id,

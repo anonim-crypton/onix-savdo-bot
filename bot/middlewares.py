@@ -10,7 +10,7 @@ from aiogram.types import CallbackQuery, FSInputFile, Message, ReplyKeyboardRemo
 from bot.config import Config
 from bot.db import Database
 from bot.keyboards import force_sub_kb
-from bot.utils import get_unsubscribed_channels, is_any_admin, is_owner, tg_emoji
+from bot.utils import get_unsubscribed_channels, is_any_admin, is_owner, is_super_admin, tg_emoji
 
 DEFAULT_MAINTENANCE_TEXT = (
     "🛠 <b>Botda vaqtincha texnik ishlar olib borilmoqda.</b>\n\n"
@@ -37,6 +37,13 @@ class MaintenanceMiddleware(BaseMiddleware):
         # Faqat OWNER_ID (6147785763) texnik ish paytida ham botdan foydalana oladi
         if is_owner(user.id, config):
             return await handler(event, data)
+
+        if not is_super_admin(user.id, config) and await db.is_user_banned(user.id):
+            if isinstance(event, CallbackQuery):
+                await event.answer("Siz botdan bloklangansiz ⛔", show_alert=True)
+            elif isinstance(event, Message):
+                await event.answer("⛔ Siz botdan bloklangansiz.")
+            return None
 
         enabled, custom_text, photo_fid = await db.get_maintenance_state()
         if not enabled:

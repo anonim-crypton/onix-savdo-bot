@@ -413,6 +413,27 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
     if is_own:
         kb.row(
             InlineKeyboardButton(
+                text="Faol e'lonlar",
+                callback_data="own_acc:approved:0",
+                icon_custom_emoji_id="5465645565503123133",
+            ),
+            InlineKeyboardButton(
+                text="Yakunlangan zakazlar",
+                callback_data="own_deal:completed:0",
+                style="success",
+                icon_custom_emoji_id="5971815857997750999",
+            ),
+        )
+        kb.row(
+            InlineKeyboardButton(
+                text="Rad etilgan / Yakunlanmagan",
+                callback_data="own_deal:unfinished:0",
+                style="danger",
+                icon_custom_emoji_id="5402480696956595387",
+            ),
+        )
+        kb.row(
+            InlineKeyboardButton(
                 text="Database Backup (Kalendar)",
                 callback_data="bk:open",
                 style="success",
@@ -425,6 +446,43 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5972220186218995202",
             ),
         )
+    return kb.as_markup()
+
+
+def owner_list_nav_kb(prefix: str, page: int, total_pages: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    if total_pages > 1:
+        nav: list[InlineKeyboardButton] = []
+        if page > 0:
+            nav.append(
+                InlineKeyboardButton(
+                    text="Oldingi",
+                    callback_data=f"{prefix}:{page - 1}",
+                    icon_custom_emoji_id="5971875759906626201",
+                )
+            )
+        nav.append(
+            InlineKeyboardButton(
+                text=f"{page + 1}/{total_pages}",
+                callback_data="noop",
+            )
+        )
+        if page + 1 < total_pages:
+            nav.append(
+                InlineKeyboardButton(
+                    text="Keyingi",
+                    callback_data=f"{prefix}:{page + 1}",
+                    icon_custom_emoji_id="5972181638887513495",
+                )
+            )
+        kb.row(*nav)
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
     return kb.as_markup()
 
 
@@ -960,9 +1018,25 @@ def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
     return kb.as_markup()
 
 
-def helper_admin_detail_kb(user_id: int) -> InlineKeyboardMarkup:
+def helper_admin_detail_kb(user_id: int, is_banned: bool = False) -> InlineKeyboardMarkup:
+    ban_btn = (
+        InlineKeyboardButton(
+            text="Blokdan ochish",
+            callback_data=f"ha_ban:{user_id}:0",
+            style="success",
+            icon_custom_emoji_id="5404637341769839442",
+        )
+        if is_banned
+        else InlineKeyboardButton(
+            text="Bloklash",
+            callback_data=f"ha_ban:{user_id}:1",
+            style="danger",
+            icon_custom_emoji_id="5402480696956595387",
+        )
+    )
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [ban_btn],
             [
                 InlineKeyboardButton(
                     text="Adminlikdan olish",

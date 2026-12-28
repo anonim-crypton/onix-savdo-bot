@@ -156,12 +156,25 @@ class Database:
 
     async def set_ban(self, user_id: int, banned: bool) -> bool:
         async with aiosqlite.connect(self.path) as db:
-            cur = await db.execute(
-                "UPDATE users SET is_banned = ? WHERE user_id = ?",
-                (1 if banned else 0, user_id),
+            await db.execute(
+                """
+                INSERT INTO users (user_id, full_name, is_banned)
+                VALUES (?, '', ?)
+                ON CONFLICT(user_id) DO UPDATE SET is_banned = excluded.is_banned
+                """,
+                (user_id, 1 if banned else 0),
             )
             await db.commit()
-            return cur.rowcount > 0
+            return True
+
+    async def is_user_banned(self, user_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT is_banned FROM users WHERE user_id = ?",
+                (user_id,),
+            )
+            row = await cur.fetchone()
+            return bool(row and row[0])
 
     async def count_users(self) -> int:
         async with aiosqlite.connect(self.path) as db:
@@ -256,6 +269,7 @@ class Database:
             cur = await db.execute(
                 """
                 SELECT a.user_id, a.created_at, a.added_by, u.username, u.full_name,
+                       COALESCE(u.is_banned, 0) AS is_banned,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
                        (SELECT COALESCE(SUM(d.fee_total_usd), 0) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS earned
@@ -267,6 +281,63 @@ class Database:
             )
             row = await cur.fetchone()
             return dict(row) if row else None
+
+    async def list_accounts_by_status(
+        self, status: str, offset: int = 0, limit: int = 10
+    ) -> tuple[list[dict[str, Any]], int]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur_cnt = await db.execute(
+                "SELECT COUNT(*) FROM accounts WHERE status = ?",
+                (status,),
+            )
+            total = int((await cur_cnt.fetchone())[0])
+            cur = await db.execute(
+                """
+                SELECT a.id, a.price_usd, a.level, a.status, a.created_at,
+                       a.seller_id, a.owner_username,
+                       u.username AS seller_username, u.full_name AS seller_name
+                FROM accounts a
+                LEFT JOIN users u ON u.user_id = a.seller_id
+                WHERE a.status = ?
+                ORDER BY a.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (status, limit, offset),
+            )
+            return [dict(r) for r in await cur.fetchall()], total
+
+    async def list_deals_by_statuses(
+        self, statuses: tuple[str, ...], offset: int = 0, limit: int = 10
+    ) -> tuple[list[dict[str, Any]], int]:
+        placeholders = ",".join("?" for _ in statuses)
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur_cnt = await db.execute(
+                f"SELECT COUNT(*) FROM deals WHERE status IN ({placeholders})",
+                statuses,
+            )
+            total = int((await cur_cnt.fetchone())[0])
+            cur = await db.execute(
+                f"""
+                SELECT d.id, d.account_id, d.status, d.created_at, d.closed_at,
+                       d.buyer_id, d.seller_id, d.admin_id,
+                       a.price_usd, a.level,
+                       ub.username AS buyer_username, ub.full_name AS buyer_name,
+                       us.username AS seller_username, us.full_name AS seller_name,
+                       ua.username AS admin_username, ua.full_name AS admin_name
+                FROM deals d
+                LEFT JOIN accounts a ON a.id = d.account_id
+                LEFT JOIN users ub ON ub.user_id = d.buyer_id
+                LEFT JOIN users us ON us.user_id = d.seller_id
+                LEFT JOIN users ua ON ua.user_id = d.admin_id
+                WHERE d.status IN ({placeholders})
+                ORDER BY d.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (*statuses, limit, offset),
+            )
+            return [dict(r) for r in await cur.fetchall()], total
 
     async def get_all_admin_ids(self, super_admin_ids: set[int] | int) -> list[int]:
         async with aiosqlite.connect(self.path) as db:
