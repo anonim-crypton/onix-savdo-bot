@@ -149,6 +149,7 @@ async def apply_budget_filter(
 
     await state.set_state(BuyStates.browsing)
     await state.update_data(browse_ids=[a["id"] for a in accounts])
+    await callback.answer()
 
     if callback.message:
         await _send_account_album(
@@ -160,7 +161,6 @@ async def apply_budget_filter(
             len(accounts),
             config.service_fee_per_side,
         )
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("b_nav:"))
