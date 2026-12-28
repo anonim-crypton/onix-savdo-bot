@@ -31,7 +31,6 @@ router = Router()
 
 MAX_ACTIVE_ACCOUNTS_PER_SELLER = 7
 _VALID_USERNAME_RE = re.compile(r"^@[a-zA-Z][a-zA-Z0-9_]{3,31}$")
-_PHONE_HINT_RE = re.compile(r"(\+?\d{2,}|998|^\d+$)")
 
 # Albom (media_group_id) orqali bittada yuborilgan rasmlarni yig'ish uchun bufer
 _ALBUM_BUFFER: dict[tuple[int, str], list[str]] = {}
@@ -351,7 +350,7 @@ async def process_owner_username(
     message: Message, state: FSMContext
 ) -> None:
     raw = (message.text or "").strip()
-    if _PHONE_HINT_RE.search(raw) or not _VALID_USERNAME_RE.match(raw):
+    if not _VALID_USERNAME_RE.match(raw):
         e_warn = tg_emoji("5211198457208926225", "⚠️")
         await message.answer(
             f"{e_warn}\u00A0 <b>Faqat akount egasining usernamesini yozing!</b>\n"

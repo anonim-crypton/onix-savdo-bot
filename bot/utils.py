@@ -75,6 +75,20 @@ def format_account_caption(
     e_photo = tg_emoji("5438256705085400686", "🖼")
     e_note = tg_emoji("5211198457208926225", "🛡")
 
+    banner_top_emojis = "\u00A0 ".join(
+        tg_emoji(eid, "✨")
+        for eid in (
+            "5377777952035455712",
+            "5375251025206721299",
+            "5375544105185066508",
+            "5375255702426107710",
+            "5375384929402108702",
+            "5375458772774828569",
+            "5375352210341249457",
+            "5375374196278835986",
+        )
+    )
+
     header = (
         f"{e_note}\u00A0 <b>MODERATSIYA — Akkaunt #{acc['id']}</b>"
         if for_moderation
@@ -85,6 +99,7 @@ def format_account_caption(
     prok_cnt = acc.get("prokachka_cnt", 0) or 0
 
     lines = [
+        *([banner_top_emojis] if not for_moderation else []),
         header,
         f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
         f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
