@@ -262,7 +262,7 @@ async def process_xsuits(message: Message, state: FSMContext) -> None:
     items = _split_items_lines(message.text or "")
     await state.update_data(xsuits_list=items)
     await state.set_state(SellStates.waiting_mythics)
-    e_rp = tg_emoji("5375050398694388933", "✨")
+    e_rp = tg_emoji("5373027718206089176", "✨")
     await message.answer(
         f"{e_rp}\u00A0 <b>8-qadam: Mifik kiyimlarni yozing.</b>\n"
         "Har birini alohida qatorga yoki vergul bilan yozing (masalan: <code>Mifik Strelok, Kapitan Set</code>).\n"
