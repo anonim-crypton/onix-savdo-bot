@@ -108,10 +108,10 @@ async def show_rules(message: Message, config: Config) -> None:
     e_safe = tg_emoji("5271586238556574482", "🛡")
     await message.answer(
         f"{e_title} <b>Bot qoidalari va xavfsizlik tartibi:</b>\n\n"
-        f"{e_1} <b>Anonimlik:</b> E'lonlarda faqat joylovchining Telegram @username i ko'rsatiladi; telefon raqami va PUBG ID si ko'rsatilmaydi.\n"
-        f"{e_2} <b>Toza e'lon:</b> Rasmlarda PUBG ID/nick ko'rinib qolmasin; qoidani buzgan e'lonlar o'chiriladi va egasi bloklanadi.\n"
-        f"{e_3} <b>Smena va kelishuv:</b> {e_safe}\u00A0 Sifatli va xavfsiz smena qilib beramiz. Shartlar admin bilan shaxsiy chatda (lichkada) kelishiladi.\n"
-        f"{e_4} <b>Taqiqlanadi:</b> Adminsiz kelishishga urinish, soxta chek yoki yolg'on ma'lumot berish — darhol bloklanishga olib keladi."
+        f"{e_1} <b>Anonimlik:</b> E'lonlarda faqat joylovchining Telegram @username i ko'rsatiladi; telefon raqami va PUBG ID si ko'rsatilmaydi.\n\n"
+        f"{e_2} <b>E'lon tekshiruvi:</b> Barcha e'lonlar adminlar tomonidan tekshirilib tasdiqlanadi; qoidaga zid yoki yolg'on e'lonlar rad etiladi.\n\n"
+        f"{e_3} <b>Smena va kelishuv:</b> {e_safe}\u00A0 Sifatli va xavfsiz smena qilib beramiz. Shartlar va xizmat haqi admin bilan shaxsiy chatda (lichkada) kelishiladi.\n\n"
+        f"{e_4} <b>Taqiqlanadi:</b> Adminsiz savdo qilishga urinish, soxta chek yoki yolg'on ma'lumot berish — darhol bloklanishga olib keladi."
     )
 
 

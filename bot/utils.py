@@ -70,6 +70,7 @@ def format_account_caption(
     e_mythic = tg_emoji("5373027718206089176", "✨")
     e_car = tg_emoji("5204041461145823165", "🏎")
     e_extra = tg_emoji("5339237110249430878", "🎒")
+    e_bullet = tg_emoji("5440660757194744323", "▪️")
 
     rp = (
         rp.replace("🔫 QUROLLAR:", f"{e_gun}\u00A0 <b>QUROLLAR:</b>")
@@ -77,7 +78,10 @@ def format_account_caption(
         .replace("✨ MIFIK KIYIMLAR:", f"{e_mythic}\u00A0 <b>MIFIK KIYIMLAR:</b>")
         .replace("🏎 SUPER CAR:", f"{e_car}\u00A0 <b>SUPER CAR:</b>")
         .replace("🎒 QO'SHIMCHA:", f"{e_extra}\u00A0 <b>QO'SHIMCHA:</b>")
+        .replace("\n• ", f"\n{e_bullet}\u00A0 ")
     )
+    if rp.startswith("• "):
+        rp = f"{e_bullet}\u00A0 " + rp[2:]
 
     e_links = tg_emoji("6276229331618372151", "🔗")
     e_owner = tg_emoji("5404630293728503436", "👤")
