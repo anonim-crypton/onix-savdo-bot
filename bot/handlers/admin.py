@@ -10,7 +10,15 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, FSInputFile, InputMediaPhoto, Message, ReplyKeyboardRemove
+from aiogram.types import (
+    CallbackQuery,
+    FSInputFile,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    Message,
+    ReplyKeyboardRemove,
+)
 
 from bot.backup import create_daily_backup, list_backup_dates
 from bot.config import Config
@@ -2034,3 +2042,83 @@ async def set_approval_mode_cb(
         if new_mode == "auto"
         else "Qo'lda tasdiqlash yoqildi ✅"
     )
+
+
+@router.callback_query(F.data == "own:server")
+async def owner_server_status(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat asosiy egasi ko'ra oladi!", show_alert=True)
+        return
+
+    import os
+    import shutil
+
+    total_disk, used_disk, free_disk = shutil.disk_usage("/")
+    disk_pct = round(used_disk * 100 / total_disk, 1) if total_disk else 0
+
+    ram_line = "Ma'lumot yo'q"
+    try:
+        meminfo: dict[str, int] = {}
+        with open("/proc/meminfo", "r", encoding="utf-8") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2:
+                    meminfo[parts[0].rstrip(":")] = int(parts[1])
+        mem_total = meminfo.get("MemTotal", 0) // 1024
+        mem_avail = meminfo.get("MemAvailable", 0) // 1024
+        mem_used = max(0, mem_total - mem_avail)
+        ram_line = f"{mem_used} MB / {mem_total} MB (Bo'sh: {mem_avail} MB)"
+    except Exception:
+        pass
+
+    try:
+        load1 = os.getloadavg()[0]
+        cpu_line = f"{os.cpu_count() or 1} yadro (Yuklama: {load1:.2f})"
+    except Exception:
+        cpu_line = f"{os.cpu_count() or 1} yadro"
+
+    db_file = Path(config.db_path)
+    db_kb = round(db_file.stat().st_size / 1024, 1) if db_file.exists() else 0
+    backup_cnt = len(list_backup_dates(config.backup_dir))
+    users_cnt = await db.count_users()
+    _, active_cnt = await db.list_accounts_by_status("approved", offset=0, limit=1)
+    _, pending_cnt = await db.list_accounts_by_status("pending", offset=0, limit=1)
+
+    text = (
+        "🖥 <b>Server va Bot holati</b>\n\n"
+        f"• <b>CPU:</b> {cpu_line}\n"
+        f"• <b>RAM:</b> {ram_line}\n"
+        f"• <b>Disk (SSD):</b> {used_disk // (1024**3)} GB / {total_disk // (1024**3)} GB "
+        f"({disk_pct}% band, bo'sh: {free_disk // (1024**3)} GB)\n\n"
+        f"🗄 <b>Database:</b> {db_kb} KB | <b>Backuplar:</b> {backup_cnt} kun\n"
+        f"👥 <b>Foydalanuvchilar:</b> {users_cnt} ta\n"
+        f"🎮 <b>Faol e'lonlar:</b> {active_cnt} ta | ⏳ <b>Kutilmoqda:</b> {pending_cnt} ta"
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Yangilash",
+                    callback_data="own:server",
+                    style="primary",
+                    icon_custom_emoji_id="5404767187221131509",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Admin panel",
+                    callback_data="adm:home",
+                    style="primary",
+                    icon_custom_emoji_id="5433866226306692071",
+                )
+            ],
+        ]
+    )
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer("Yangilandi ✅")

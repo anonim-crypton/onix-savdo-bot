@@ -382,6 +382,21 @@ def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
 
 def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
+    second_top_btn = (
+        InlineKeyboardButton(
+            text="Server holati",
+            callback_data="own:server",
+            style="primary",
+            icon_custom_emoji_id="5404767187221131509",
+        )
+        if is_own
+        else InlineKeyboardButton(
+            text="Sotgan akkauntlarim",
+            callback_data="adm:my_sold",
+            style="success",
+            icon_custom_emoji_id="5971815857997750999",
+        )
+    )
     kb.row(
         InlineKeyboardButton(
             text="Mening bitimlarim",
@@ -389,12 +404,7 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
             style="primary",
             icon_custom_emoji_id="5983591923883972553",
         ),
-        InlineKeyboardButton(
-            text="Sotgan akkauntlarim",
-            callback_data="adm:my_sold",
-            style="success",
-            icon_custom_emoji_id="5971815857997750999",
-        ),
+        second_top_btn,
     )
     if is_super:
         kb.row(
@@ -413,9 +423,9 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
         )
         kb.row(
             InlineKeyboardButton(
-                text="Statistika va daromad",
+                text="Statistika",
                 callback_data="adm:stats",
-                style="success",
+                style="primary",
                 icon_custom_emoji_id="5404767187221131509",
             ),
             InlineKeyboardButton(
@@ -429,7 +439,7 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
             InlineKeyboardButton(
                 text="Yangilik / Xabar yuborish",
                 callback_data="adm:broadcast",
-                style="primary",
+                style="success",
                 icon_custom_emoji_id="5434124787632877388",
             ),
         )
@@ -444,7 +454,7 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
             InlineKeyboardButton(
                 text="Yakunlangan zakazlar",
                 callback_data="own_deal:completed:0",
-                style="success",
+                style="primary",
                 icon_custom_emoji_id="5971815857997750999",
             ),
         )
