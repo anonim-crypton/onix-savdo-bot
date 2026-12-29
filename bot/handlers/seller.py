@@ -261,7 +261,7 @@ async def process_collection(message: Message, state: FSMContext) -> None:
     await state.set_state(SellStates.waiting_prokachka)
     e_rp = tg_emoji("5375050398694388933", "🎖")
     await message.answer(
-        f"{e_rp}\u00A0 <b>5-qadam: Prokachka / RP sonini kiriting</b> (masalan: <code>43</code>, yo'q bo'lsa <code>0</code>):"
+        f"{e_rp}\u00A0 <b>5-qadam: RP darajasini kiriting</b> (masalan: <code>43</code>, yo'q bo'lsa <code>0</code>):"
     )
 
 
@@ -684,7 +684,7 @@ async def edit_my_listing_field_start(
         "price": "Yangi narxni UZS so'mda kiriting (masalan: <code>250000</code>):",
         "level": "Yangi darajani (LVL) kiriting (1–150):",
         "collection": "Yangi Kolleksiya darajasini kiriting (masalan: <code>47</code>):",
-        "rp_num": "Yangi RP sonini kiriting (masalan: <code>20</code>):",
+        "rp_num": "Yangi RP darajasini kiriting (masalan: <code>20</code>):",
         "sec_guns": "Yangi Qurollarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
         "sec_xsuits": "Yangi X-Suitlarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
         "sec_mythics": "Yangi Mifik kiyimlarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
