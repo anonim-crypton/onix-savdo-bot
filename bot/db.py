@@ -459,6 +459,7 @@ class Database:
         owner_username: str | None = None,
         collection_lvl: int = 0,
         prokachka_cnt: int = 0,
+        status: str = "approved",
     ) -> int:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("PRAGMA foreign_keys = ON;")
@@ -468,7 +469,7 @@ class Database:
                     seller_id, price_usd, level, collection_lvl, prokachka_cnt,
                     rp_info, links_info, description, owner_username, status
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     seller_id,
@@ -480,6 +481,7 @@ class Database:
                     links_info,
                     description,
                     owner_username,
+                    status,
                 ),
             )
             account_id = cur.lastrowid
@@ -575,6 +577,7 @@ class Database:
 
     async def delete_seller_account(self, account_id: int, seller_id: int) -> tuple[bool, str]:
         async with aiosqlite.connect(self.path) as db:
+            await db.execute("PRAGMA foreign_keys = ON;")
             cur = await db.execute(
                 "SELECT status FROM accounts WHERE id = ? AND seller_id = ?",
                 (account_id, seller_id),
@@ -588,6 +591,7 @@ class Database:
             )
             if await d_cur.fetchone():
                 return False, "Bu e'lon bo'yicha faol bitim bor, o'chirib bo'lmaydi."
+            await db.execute("DELETE FROM account_photos WHERE account_id = ?", (account_id,))
             await db.execute("DELETE FROM deals WHERE account_id = ?", (account_id,))
             await db.execute(
                 "DELETE FROM accounts WHERE id = ? AND seller_id = ?",
@@ -631,10 +635,18 @@ class Database:
     async def admin_delete_account(self, account_id: int) -> bool:
         async with aiosqlite.connect(self.path) as db:
             await db.execute("PRAGMA foreign_keys = ON;")
+            await db.execute("DELETE FROM account_photos WHERE account_id = ?", (account_id,))
             await db.execute("DELETE FROM deals WHERE account_id = ?", (account_id,))
             cur = await db.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
             await db.commit()
             return cur.rowcount > 0
+
+    async def get_approval_mode(self) -> str:
+        val = await self.get_setting("approval_mode", "manual")
+        return val if val in ("manual", "auto") else "manual"
+
+    async def set_approval_mode(self, mode: str) -> None:
+        await self.set_setting("approval_mode", "auto" if mode == "auto" else "manual")
 
     async def list_pending_accounts(self) -> list[dict[str, Any]]:
         async with aiosqlite.connect(self.path) as db:
@@ -745,11 +757,15 @@ class Database:
             d_cur = await db.execute("SELECT account_id FROM deals WHERE id = ?", (deal_id,))
             row = await d_cur.fetchone()
             if row:
-                target_acc_status = "sold" if completed else "approved"
-                await db.execute(
-                    "UPDATE accounts SET status = ? WHERE id = ?",
-                    (target_acc_status, row[0]),
-                )
+                acc_id = row[0]
+                if completed:
+                    await db.execute("DELETE FROM account_photos WHERE account_id = ?", (acc_id,))
+                    await db.execute("DELETE FROM accounts WHERE id = ?", (acc_id,))
+                else:
+                    await db.execute(
+                        "UPDATE accounts SET status = 'approved' WHERE id = ?",
+                        (acc_id,),
+                    )
             await db.commit()
             return True
 
@@ -774,9 +790,11 @@ class Database:
             cur = await db.execute(
                 """
                 SELECT d.id AS deal_id, d.account_id, d.fee_total_usd, d.closed_at,
-                       a.price_usd, a.level, a.owner_username
+                       COALESCE(a.price_usd, 0) AS price_usd,
+                       COALESCE(a.level, 0) AS level,
+                       a.owner_username
                 FROM deals d
-                JOIN accounts a ON a.id = d.account_id
+                LEFT JOIN accounts a ON a.id = d.account_id
                 WHERE d.admin_id = ? AND d.status = 'completed'
                 ORDER BY d.closed_at DESC, d.id DESC
                 LIMIT 30

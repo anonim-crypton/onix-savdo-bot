@@ -15,6 +15,7 @@ from bot.keyboards import (
     cancel_kb,
     edit_account_fields_kb,
     main_menu_kb,
+    moderation_kb,
     my_listings_kb,
     photos_upload_kb,
     skip_or_cancel_kb,
@@ -368,7 +369,7 @@ async def process_owner_username(
 
 @router.message(SellStates.waiting_description)
 async def process_description(
-    message: Message, state: FSMContext, db: Database, config: Config
+    message: Message, state: FSMContext, bot: Bot, db: Database, config: Config
 ) -> None:
     user = message.from_user
     if not user:
@@ -381,6 +382,9 @@ async def process_description(
 
     data = await state.get_data()
     photos: list[str] = data["photos"]
+    mode = await db.get_approval_mode()
+    acc_status = "approved" if mode == "auto" else "pending"
+
     account_id = await db.create_account(
         seller_id=user.id,
         price_usd=data["price_usd"],
@@ -392,15 +396,58 @@ async def process_description(
         owner_username=data.get("owner_username"),
         collection_lvl=data.get("collection_lvl", 0),
         prokachka_cnt=data.get("prokachka_cnt", 0),
+        status=acc_status,
     )
     await state.clear()
 
     adm = await is_any_admin(user.id, config, db)
     e_ok = tg_emoji("5971815857997750999", "✅")
+    if mode == "auto":
+        await message.answer(
+            f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>",
+            reply_markup=main_menu_kb(adm),
+        )
+        return
+
     await message.answer(
-        f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>",
+        f"⏳\u00A0 <b>E'loningiz #{account_id} adminga tekshiruvga yuborildi!</b>\n"
+        "Admin tasdiqlaganidan so'ng katalogga chiqadi.",
         reply_markup=main_menu_kb(adm),
     )
+
+    acc = await db.get_account(account_id)
+    if not acc:
+        return
+    caption = format_account_caption(acc, for_moderation=False)
+    mod_kb = moderation_kb(account_id)
+    admin_ids = [
+        aid for aid in await db.get_all_admin_ids(config.super_admin_ids)
+        if aid != config.owner_id
+    ]
+    for adm_id in admin_ids:
+        try:
+            if len(photos) == 1 and len(caption) <= 1024:
+                await bot.send_photo(
+                    chat_id=adm_id,
+                    photo=photos[0],
+                    caption=caption,
+                    parse_mode="HTML",
+                    reply_markup=mod_kb,
+                )
+            else:
+                if len(photos) == 1:
+                    await bot.send_photo(chat_id=adm_id, photo=photos[0])
+                else:
+                    media = [InputMediaPhoto(media=fid) for fid in photos[:10]]
+                    await bot.send_media_group(chat_id=adm_id, media=media)
+                await bot.send_message(
+                    chat_id=adm_id,
+                    text=caption,
+                    parse_mode="HTML",
+                    reply_markup=mod_kb,
+                )
+        except Exception:
+            pass
 
 
 def _build_my_listings_text(accounts: list[dict]) -> str:

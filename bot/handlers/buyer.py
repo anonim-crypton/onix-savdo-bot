@@ -201,13 +201,23 @@ async def navigate_carousel(
         await callback.answer("Bu akkaunt sotilgan yoki o'chirilgan.", show_alert=True)
         return
 
+    await callback.answer()
     if callback.message:
         old_ids: list[int] = data.get("last_msg_ids", [])
-        for mid in old_ids:
+        if old_ids:
             try:
-                await bot.delete_message(chat_id=callback.message.chat.id, message_id=mid)
+                await bot.delete_messages(
+                    chat_id=callback.message.chat.id,
+                    message_ids=old_ids[:100],
+                )
             except TelegramBadRequest:
-                pass
+                for mid in old_ids:
+                    try:
+                        await bot.delete_message(
+                            chat_id=callback.message.chat.id, message_id=mid
+                        )
+                    except TelegramBadRequest:
+                        pass
         await _send_account_album(
             bot,
             callback.message.chat.id,
@@ -217,7 +227,6 @@ async def navigate_carousel(
             len(browse_ids),
             config.service_fee_per_side,
         )
-    await callback.answer()
 
 
 @router.callback_query(F.data.startswith("b_buy:"))

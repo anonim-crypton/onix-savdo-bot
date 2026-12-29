@@ -18,6 +18,7 @@ from bot.db import Database
 from bot.keyboards import (
     admin_panel_kb,
     admin_sold_accounts_kb,
+    approval_mode_kb,
     backup_calendar_kb,
     broadcast_buttons_step_kb,
     broadcast_confirm_kb,
@@ -148,6 +149,12 @@ async def moderation_approve(
         await callback.answer("Ruxsat yo'q", show_alert=True)
         return
 
+    if await db.get_approval_mode() == "auto":
+        await callback.answer(
+            "Avtomatik tasdiqlash yoqilgan, qo'lda tasdiqlab bo'lmaydi!", show_alert=True
+        )
+        return
+
     account_id = int(callback.data.split(":")[1])
     ok = await db.moderate_account(account_id, user.id, approve=True)
     if not ok:
@@ -155,7 +162,8 @@ async def moderation_approve(
         return
 
     acc = await db.get_account(account_id)
-    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_ok = tg_emoji("5404637341769839442", "✅")
+    e_banner = tg_emoji("5433780275421161370", "📢")
     if callback.message:
         text = f"{e_ok}\u00A0 <b>Akkaunt #{account_id} TASDIQLANDI</b>\nAdmin: {html.escape(user.full_name)}"
         try:
@@ -170,7 +178,10 @@ async def moderation_approve(
         try:
             await bot.send_message(
                 chat_id=acc["seller_id"],
-                text=f"{e_ok}\u00A0 E'loningiz <b>#{account_id}</b> tasdiqlandi va katalogga qo'shildi!",
+                text=(
+                    f"{e_banner}\n\n"
+                    f"{e_ok}\u00A0 <b>E'loningiz #{account_id} tasdiqlandi va katalogga qo'shildi!</b>"
+                ),
             )
         except Exception:
             pass
@@ -184,6 +195,12 @@ async def moderation_reject_start(
     user = callback.from_user
     if not user or not await is_any_admin(user.id, config, db):
         await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    if await db.get_approval_mode() == "auto":
+        await callback.answer(
+            "Avtomatik tasdiqlash yoqilgan, qo'lda rad etib bo'lmaydi!", show_alert=True
+        )
         return
 
     account_id = int(callback.data.split(":")[1])
@@ -218,6 +235,7 @@ async def moderation_reject_finish(
     if not account_id:
         return
 
+    acc = await db.get_account(account_id)
     ok = await db.moderate_account(
         account_id, user.id, approve=False, reject_reason=reason
     )
@@ -225,14 +243,17 @@ async def moderation_reject_finish(
         await message.answer("Bu e'lon allaqachon ko'rib chiqilgan.")
         return
 
+    await db.admin_delete_account(account_id)
+
     e_no = tg_emoji("5971958979192962630", "❌")
-    acc = await db.get_account(account_id)
-    await message.answer(f"{e_no}\u00A0 Akkaunt #{account_id} rad etildi.")
+    e_banner = tg_emoji("5433780275421161370", "📢")
+    await message.answer(f"{e_no}\u00A0 Akkaunt #{account_id} rad etildi va bazadan o'chirildi.")
     if acc:
         try:
             await bot.send_message(
                 chat_id=acc["seller_id"],
                 text=(
+                    f"{e_banner}\n\n"
                     f"{e_no}\u00A0 <b>E'loningiz #{account_id} rad etildi.</b>\n"
                     f"Sabab: <i>{html.escape(reason)}</i>\n\n"
                     "Kamchilikni tuzatib qayta joylashingiz mumkin."
@@ -1958,3 +1979,58 @@ async def owner_list_deals(
         except TelegramBadRequest:
             await callback.message.answer(text, reply_markup=kb)
     await callback.answer()
+
+
+# ==================== OWNER ONLY: E'LON TASDIQLASH REJIMI ====================
+
+
+async def _render_approval_mode_menu(
+    callback: CallbackQuery, db: Database
+) -> None:
+    mode = await db.get_approval_mode()
+    e_auto = tg_emoji("5972216342223264916", "⚡")
+    e_manual = tg_emoji("5983114499614315995", "🛡")
+    mode_label = (
+        f"{e_auto}\u00A0 <b>Avtomatik tasdiqlash</b> (e'lonlar to'g'ridan-to'g'ri chiqadi)"
+        if mode == "auto"
+        else f"{e_manual}\u00A0 <b>Qo'lda tasdiqlash</b> (Super Admin va Yordamchi adminlar tasdiqlaydi)"
+    )
+    text = (
+        f"{e_manual}\u00A0 <b>E'lon tasdiqlash rejimi</b>\n\n"
+        f"Hozirgi holat: {mode_label}\n\n"
+        "Kerakli rejimni tanlang:"
+    )
+    kb = approval_mode_kb(mode)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "app_mode:open")
+async def open_approval_mode(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat asosiy egasi o'zgartira oladi!", show_alert=True)
+        return
+    await _render_approval_mode_menu(callback, db)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("app_mode:set:"))
+async def set_approval_mode_cb(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_owner(callback.from_user.id, config):
+        await callback.answer("Faqat asosiy egasi o'zgartira oladi!", show_alert=True)
+        return
+    new_mode = callback.data.split(":")[2]
+    await db.set_approval_mode(new_mode)
+    await _render_approval_mode_menu(callback, db)
+    await callback.answer(
+        "Avtomatik tasdiqlash yoqildi ✅"
+        if new_mode == "auto"
+        else "Qo'lda tasdiqlash yoqildi ✅"
+    )

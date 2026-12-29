@@ -117,23 +117,30 @@ def format_account_caption(
     lines = [
         *([banner_top_emojis, ""] if not for_moderation else []),
         header,
+        "",
         f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
+        "",
         f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
+        "",
     ]
     if col_lvl > 0:
         lines.append(f"{e_col}\u00A0 <b>Kolleksiya:</b> {col_lvl}")
+        lines.append("")
     if prok_cnt > 0:
-        lines.append(f"{e_rp}\u00A0 <b>RP / Prokachka:</b> {prok_cnt}")
+        lines.append(f"{e_rp}\u00A0 <b>RP:</b> {prok_cnt}")
     else:
-        lines.append(f"{e_rp}\u00A0 <b>RP / Jihozlar:</b>")
+        lines.append(f"{e_rp}\u00A0 <b>RP:</b>")
+    lines.append("")
 
     lines.append(rp)
     lines.append("───────────────")
     lines.append(f"{e_links}\u00A0 <b>Ulangan tarmoqlar:</b> {links}")
+    lines.append("")
     if acc.get("owner_username"):
         lines.append(
             f"{e_owner}\u00A0 <b>Joylovchi:</b> {html.escape(acc['owner_username'])}"
         )
+        lines.append("")
     lines.extend(
         [
             f"{e_desc}\u00A0 <b>Tavsif:</b>\n{desc}",

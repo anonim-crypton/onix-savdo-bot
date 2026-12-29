@@ -183,7 +183,7 @@ def buyer_carousel_kb(
         next_a = (acc_idx + 1) % total_accs
         kb.row(
             InlineKeyboardButton(
-                text="Oldingi akk",
+                text="Oldingi",
                 callback_data=f"b_nav:{prev_a}",
                 icon_custom_emoji_id="5971875759906626201",
             ),
@@ -192,16 +192,16 @@ def buyer_carousel_kb(
                 callback_data="noop",
             ),
             InlineKeyboardButton(
-                text="Keyingi akk",
+                text="Keyingi",
                 callback_data=f"b_nav:{next_a}",
                 icon_custom_emoji_id="5972181638887513495",
             ),
         )
 
-    # 2-qator: Sotib olish (Adminga bog'lanish)
+    # 2-qator: Sotib olish
     kb.row(
         InlineKeyboardButton(
-            text="Sotib olish (Adminga bog'lanish)",
+            text="Sotib olish",
             callback_data=f"b_buy:{account_id}",
             style="success",
             icon_custom_emoji_id="5974587847070457906",
@@ -225,7 +225,7 @@ def moderation_kb(account_id: int) -> InlineKeyboardMarkup:
             text="Tasdiqlash",
             callback_data=f"mod_ok:{account_id}",
             style="success",
-            icon_custom_emoji_id="5971815857997750999",
+            icon_custom_emoji_id="5404637341769839442",
         ),
         InlineKeyboardButton(
             text="Rad etish",
@@ -434,6 +434,14 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
         )
         kb.row(
             InlineKeyboardButton(
+                text="E'lon tasdiqlash",
+                callback_data="app_mode:open",
+                style="primary",
+                icon_custom_emoji_id="5983114499614315995",
+            ),
+        )
+        kb.row(
+            InlineKeyboardButton(
                 text="Database Backup (Kalendar)",
                 callback_data="bk:open",
                 style="success",
@@ -446,6 +454,34 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5972220186218995202",
             ),
         )
+    return kb.as_markup()
+
+
+def approval_mode_kb(mode: str) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="Avtomatik tasdiqlash",
+            callback_data="app_mode:set:auto",
+            style="success" if mode == "auto" else None,
+            icon_custom_emoji_id="5972216342223264916",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Qo'lda tasdiqlash",
+            callback_data="app_mode:set:manual",
+            style="success" if mode == "manual" else None,
+            icon_custom_emoji_id="5983114499614315995",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
     return kb.as_markup()
 
 
