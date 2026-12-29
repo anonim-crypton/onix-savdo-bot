@@ -22,6 +22,7 @@ from bot.keyboards import (
 )
 from bot.utils import (
     format_account_caption,
+    format_price_uzs,
     is_any_admin,
     num_tg_emoji,
     sanitize_public_text,
@@ -161,7 +162,7 @@ async def finish_photos(message: Message, state: FSMContext) -> None:
     await state.set_state(SellStates.waiting_price)
     e_price = tg_emoji("5409048419211682843", "💵")
     await message.answer(
-        f"{e_price} <b>2-qadam: Akkaunt narxini kiriting (USD da, faqat raqam).</b>\nMasalan: <code>85</code>",
+        f"{e_price} <b>2-qadam: Akkaunt narxini UZS so'mda kiriting (faqat raqam).</b>\nMasalan: <code>250000</code>",
         reply_markup=cancel_kb(),
     )
 
@@ -173,9 +174,20 @@ async def invalid_photo_step(message: Message) -> None:
 
 @router.message(SellStates.waiting_price)
 async def process_price(message: Message, state: FSMContext) -> None:
-    raw = (message.text or "").strip().replace("$", "")
-    if not raw.isdigit() or int(raw) <= 0 or int(raw) > 100000:
-        await message.answer("Iltimos, to'g'ri narx kiriting (masalan: <code>50</code>).")
+    raw = re.sub(
+        r"[\s,._]",
+        "",
+        (message.text or "")
+        .lower()
+        .replace("so'm", "")
+        .replace("som", "")
+        .replace("uzs", "")
+        .replace("$", ""),
+    )
+    if not raw.isdigit() or int(raw) < 1000 or int(raw) > 500_000_000:
+        await message.answer(
+            "Iltimos, to'g'ri narxni UZS so'mda kiriting (masalan: <code>250000</code>)."
+        )
         return
 
     await state.update_data(price_usd=int(raw))
@@ -470,7 +482,7 @@ def _build_my_listings_text(accounts: list[dict]) -> str:
         st = status_map.get(acc["status"], acc["status"])
         line = (
             f"{e_num}\u00A0 <b>#{acc['id']}</b> — "
-            f"{e_usd}\u00A0 ${acc['price_usd']} | "
+            f"{e_usd}\u00A0 {format_price_uzs(acc['price_usd'])} | "
             f"{e_lvl}\u00A0 {acc['level']} LVL — {st}"
         )
         if acc["status"] == "rejected" and acc.get("reject_reason"):
@@ -615,7 +627,7 @@ async def edit_my_listing_field_start(
         return
 
     prompts = {
-        "price": "Yangi narxni kiriting (USD da, faqat raqam):",
+        "price": "Yangi narxni UZS so'mda kiriting (masalan: 250000):",
         "level": "Yangi darajani (LVL) kiriting (1–150):",
         "rp": "Yangi RP / Skinlar ma'lumotini yozing:",
         "links": "Yangi ulangan tarmoqlarni yozing:",
@@ -646,9 +658,19 @@ async def edit_my_listing_field_finish(
 
     value: int | str
     if field == "price":
-        cleaned = raw.replace("$", "")
-        if not cleaned.isdigit() or int(cleaned) <= 0 or int(cleaned) > 100000:
-            await message.answer("To'g'ri narx kiriting (masalan: <code>85</code>).")
+        cleaned = re.sub(
+            r"[\s,._]",
+            "",
+            raw.lower()
+            .replace("so'm", "")
+            .replace("som", "")
+            .replace("uzs", "")
+            .replace("$", ""),
+        )
+        if not cleaned.isdigit() or int(cleaned) < 1000 or int(cleaned) > 500_000_000:
+            await message.answer(
+                "To'g'ri narxni UZS so'mda kiriting (masalan: <code>250000</code>)."
+            )
             return
         value = int(cleaned)
     elif field == "level":

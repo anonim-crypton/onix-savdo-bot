@@ -51,6 +51,7 @@ from bot.keyboards import (
 from bot.middlewares import DEFAULT_MAINTENANCE_TEXT, MAINTENANCE_IMAGE_PATH
 from bot.utils import (
     format_account_caption,
+    format_price_uzs,
     format_user_link,
     is_any_admin,
     is_owner,
@@ -338,7 +339,7 @@ async def claim_deal(
     private_text = (
         f"{e_deal}\u00A0 <b>Siz Buyurtma #{deal_id} ni oldingiz!</b>\n\n"
         f"{e_title}\u00A0 <b>Akkaunt:</b> #{deal['account_id']} "
-        f"(${acc['price_usd'] if acc else '?'} | {acc['level'] if acc else '?'} LVL)\n\n"
+        f"({format_price_uzs(acc['price_usd']) if acc else '?'} | {acc['level'] if acc else '?'} LVL)\n\n"
         f"{e_adm}\u00A0 <b>Xaridor:</b> {format_user_link(deal['buyer_id'], buyer_row)}\n"
         f"{e_adm}\u00A0 <b>Sotuvchi:</b> {format_user_link(deal['seller_id'], seller_row)}{owner_line}\n\n"
         "Ikkala tomon bilan lichkada kelishib, smena qilib bering va natijani belgilang:"
@@ -440,7 +441,7 @@ async def my_active_deals(callback: CallbackQuery, db: Database, config: Config)
     lines = [f"{e_list}\u00A0 <b>Sizning faol bitimlaringiz:</b>\n"]
     for d in deals:
         lines.append(
-            f"• Buyurtma <b>#{d['id']}</b> | Akk #{d['account_id']} (${d['price_usd']}, {d['level']} LVL)"
+            f"• Buyurtma <b>#{d['id']}</b> | Akk #{d['account_id']} ({format_price_uzs(d['price_usd'])}, {d['level']} LVL)"
         )
     if callback.message:
         await callback.message.answer("\n".join(lines))
@@ -467,7 +468,7 @@ async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config
         closed = (s.get("closed_at") or "")[:16]
         owner = f" | {html.escape(s['owner_username'])}" if s.get("owner_username") else ""
         lines.append(
-            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — ${s['price_usd']} ({s['level']} LVL){owner} [{closed}]"
+            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — {format_price_uzs(s['price_usd'])} ({s['level']} LVL){owner} [{closed}]"
         )
     lines.append("\n<i>Batafsil e'lon va rasmlarni ko'rish uchun pastdan tanlang:</i>")
 
@@ -562,7 +563,7 @@ def _build_user_card_text(u: dict) -> str:
         lines.append("\n<b>E'lonlar ro'yxati (rasmlarni ko'rish uchun pastdan tanlang):</b>")
         for acc in accounts[:10]:
             lines.append(
-                f"• #{acc['id']} — ${acc['price_usd']} | {acc['level']} LVL | [{acc['status']}] ({len(acc.get('photos', []))} rasm)"
+                f"• #{acc['id']} — {format_price_uzs(acc['price_usd'])} | {acc['level']} LVL | [{acc['status']}] ({len(acc.get('photos', []))} rasm)"
             )
     return "\n".join(lines)
 
@@ -1083,7 +1084,7 @@ async def my_sold_accounts(callback: CallbackQuery, db: Database, config: Config
         closed = (s.get("closed_at") or "")[:16]
         owner = f" | {html.escape(s['owner_username'])}" if s.get("owner_username") else ""
         lines.append(
-            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — ${s['price_usd']} ({s['level']} LVL){owner} [{closed}]"
+            f"• Bitim <b>#{s['deal_id']}</b> | Akk <b>#{s['account_id']}</b> — {format_price_uzs(s['price_usd'])} ({s['level']} LVL){owner} [{closed}]"
         )
     lines.append("\n<i>Batafsil e'lon va rasmlarni ko'rish uchun pastdan tanlang:</i>")
 
@@ -1910,7 +1911,7 @@ async def owner_list_accounts(
                 else ""
             )
             lines.append(
-                f"• <b>#{r['id']}</b> — ${r['price_usd']} | {r['level']} LVL | Sotuvchi: {seller}{owner_u}"
+                f"• <b>#{r['id']}</b> — {format_price_uzs(r['price_usd'])} | {r['level']} LVL | Sotuvchi: {seller}{owner_u}"
             )
 
     text = "\n".join(lines)
@@ -1975,9 +1976,9 @@ async def owner_list_deals(
                 if r.get("admin_username")
                 else (f"ID {r['admin_id']}" if r.get("admin_id") else "biriktirilmagan")
             )
-            price = r.get("price_usd") or 0
+            price = format_price_uzs(r.get("price_usd"))
             lines.append(
-                f"• <b>Bitim #{r['id']}</b> [{st}] — Akk #{r['account_id']} (${price})\n"
+                f"• <b>Bitim #{r['id']}</b> [{st}] — Akk #{r['account_id']} ({price})\n"
                 f"  👤 Xaridor: {buyer} | Sotuvchi: {seller} | Admin: {adm}"
             )
 
@@ -2157,7 +2158,7 @@ async def list_manually_approved(
             )
             m_time = r.get("moderated_at") or "noma'lum"
             lines.append(
-                f"• <b>#{r['id']}</b> (${r['price_usd']} | {r['level']} LVL) — "
+                f"• <b>#{r['id']}</b> ({format_price_uzs(r['price_usd'])} | {r['level']} LVL) — "
                 f"Admin: {adm_u} | 🕒 <code>{m_time}</code>"
             )
 

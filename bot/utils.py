@@ -13,6 +13,11 @@ _LINK_RE = re.compile(r"(https?://\S+|t\.me/\S+|telegram\.me/\S+)", re.IGNORECAS
 _PHONE_RE = re.compile(r"(\+?\d[\d\-\s]{7,}\d)")
 
 
+def format_price_uzs(amount: int | float | None) -> str:
+    val = int(amount or 0)
+    return f"{val:,}".replace(",", " ") + " so'm"
+
+
 def sanitize_public_text(text: str) -> str:
     """Sotuvchi tavsifidan @username, havola va telefon raqamlarni yashiradi."""
     cleaned = _USERNAME_RE.sub("[yashirilgan]", text)
@@ -122,7 +127,7 @@ def format_account_caption(
         *([banner_top_emojis, ""] if not for_moderation else []),
         header,
         "",
-        f"{e_price}\u00A0 <b>Narxi:</b> ${acc['price_usd']}",
+        f"{e_price}\u00A0 <b>Narxi:</b> {format_price_uzs(acc['price_usd'])}",
         "",
         f"{e_lvl}\u00A0 <b>Daraja (LVL):</b> {acc['level']}",
         "",
