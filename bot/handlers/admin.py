@@ -673,16 +673,20 @@ async def finish_user_dm(
     if not target_id:
         return
 
-    sig = "Texnik yordamchi" if is_owner(message.from_user.id, config) else "Admin"
+    sig = (
+        f"{tg_emoji('5433780275421161370', '🛠')}\u00A0 <i>Texnik yordamchi</i>"
+        if is_owner(message.from_user.id, config)
+        else f"{tg_emoji('5972291697424473566', '👨‍💼')}\u00A0 <i>Admin</i>"
+    )
     try:
         if message.text and not message.photo and not message.video:
             e_head = tg_emoji("5402494419377111797", "💬")
             await bot.send_message(
                 chat_id=int(target_id),
-                text=f"{e_head}\u00A0 <b>Admin xabari:</b>\n\n{html.escape(message.text)}\n\n— <i>{sig}</i>",
+                text=f"{e_head}\u00A0 <b>Admin xabari:</b>\n\n{html.escape(message.text)}\n\n{sig}",
             )
         else:
-            cap = ((html.escape(message.caption) + "\n\n") if message.caption else "") + f"— <i>{sig}</i>"
+            cap = ((html.escape(message.caption) + "\n\n") if message.caption else "") + sig
             await bot.copy_message(
                 chat_id=int(target_id),
                 from_chat_id=message.chat.id,
@@ -1360,7 +1364,11 @@ async def broadcast_receive_content(
         and not message.document
         and not message.animation
     )
-    sig = "Texnik yordamchi" if is_owner(message.from_user.id, config) else "Admin"
+    sig = (
+        f"{tg_emoji('5433780275421161370', '🛠')}\u00A0 <i>Texnik yordamchi</i>"
+        if is_owner(message.from_user.id, config)
+        else f"{tg_emoji('5972291697424473566', '👨‍💼')}\u00A0 <i>Admin</i>"
+    )
     await state.update_data(
         bc_chat_id=message.chat.id,
         bc_message_id=message.message_id,
@@ -1481,7 +1489,7 @@ async def _show_broadcast_preview(
         return
 
     markup = build_custom_url_kb(buttons)
-    signed_html = (f"{bc_html}\n\n" if bc_html else "") + f"— <i>{bc_sig}</i>"
+    signed_html = (f"{bc_html}\n\n" if bc_html else "") + bc_sig
     await target_msg.answer("👀 <b>Ko'rinishi (Preview):</b>")
     if bc_kind == "text":
         await bot.send_message(
@@ -1528,7 +1536,7 @@ async def broadcast_send_all(
 
     user_ids = await db.list_all_user_ids()
     markup = build_custom_url_kb(buttons)
-    signed_html = (f"{bc_html}\n\n" if bc_html else "") + f"— <i>{bc_sig}</i>"
+    signed_html = (f"{bc_html}\n\n" if bc_html else "") + bc_sig
     await callback.answer("Yuborish boshlandi...")
 
     if callback.message:
