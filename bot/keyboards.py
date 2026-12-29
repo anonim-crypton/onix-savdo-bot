@@ -337,13 +337,13 @@ def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.row(
         InlineKeyboardButton(
-            text="Narx (UZS)",
+            text="Narx",
             callback_data=f"my_ef:{account_id}:price",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="Daraja (LVL)",
+            text="LVL",
             callback_data=f"my_ef:{account_id}:level",
             style="primary",
             icon_custom_emoji_id="5273766875057104174",
@@ -351,10 +351,52 @@ def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="RP / Skinlar",
-            callback_data=f"my_ef:{account_id}:rp",
+            text="Kolleksiya",
+            callback_data=f"my_ef:{account_id}:collection",
+            style="primary",
+            icon_custom_emoji_id="5974263637169152381",
+        ),
+        InlineKeyboardButton(
+            text="RP",
+            callback_data=f"my_ef:{account_id}:rp_num",
             style="primary",
             icon_custom_emoji_id="5375050398694388933",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Qurollar",
+            callback_data=f"my_ef:{account_id}:sec_guns",
+            style="primary",
+            icon_custom_emoji_id="5226825352118021681",
+        ),
+        InlineKeyboardButton(
+            text="X-Suitlar",
+            callback_data=f"my_ef:{account_id}:sec_xsuits",
+            style="primary",
+            icon_custom_emoji_id="5226819163070151475",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Mifik kiyimlar",
+            callback_data=f"my_ef:{account_id}:sec_mythics",
+            style="primary",
+            icon_custom_emoji_id="5373027718206089176",
+        ),
+        InlineKeyboardButton(
+            text="Super Car",
+            callback_data=f"my_ef:{account_id}:sec_supercars",
+            style="primary",
+            icon_custom_emoji_id="5204041461145823165",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Qo'shimcha",
+            callback_data=f"my_ef:{account_id}:sec_extra",
+            style="primary",
+            icon_custom_emoji_id="5339237110249430878",
         ),
         InlineKeyboardButton(
             text="Ulangan tarmoqlar",
@@ -365,6 +407,12 @@ def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
+            text="Joylovchi",
+            callback_data=f"my_ef:{account_id}:owner",
+            style="primary",
+            icon_custom_emoji_id="5404630293728503436",
+        ),
+        InlineKeyboardButton(
             text="Tavsif",
             callback_data=f"my_ef:{account_id}:desc",
             style="primary",
@@ -373,8 +421,53 @@ def edit_account_fields_kb(account_id: int) -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
+            text="Rasmlarni almashtirish",
+            callback_data=f"my_photos:{account_id}",
+            style="success",
+            icon_custom_emoji_id="5438256705085400686",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
             text="Orqaga",
             callback_data="my_list_back",
+            style="primary",
+            icon_custom_emoji_id="5971875759906626201",
+        )
+    )
+    return kb.as_markup()
+
+
+def edit_photos_kb(account_id: int, photo_count: int) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    del_row: list[InlineKeyboardButton] = []
+    for idx in range(photo_count):
+        del_row.append(
+            InlineKeyboardButton(
+                text=f"{idx + 1}-rasmni o'chirish",
+                callback_data=f"my_pdel:{account_id}:{idx}",
+                style="danger",
+                icon_custom_emoji_id="5974547070650948587",
+            )
+        )
+        if len(del_row) == 2:
+            kb.row(*del_row)
+            del_row = []
+    if del_row:
+        kb.row(*del_row)
+    if photo_count < 10:
+        kb.row(
+            InlineKeyboardButton(
+                text="Yangi rasm qo'shish",
+                callback_data=f"my_padd:{account_id}",
+                style="success",
+                icon_custom_emoji_id="5433930672290967521",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Orqaga",
+            callback_data=f"my_edit:{account_id}",
             style="primary",
             icon_custom_emoji_id="5971875759906626201",
         )

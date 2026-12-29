@@ -14,6 +14,7 @@ from bot.db import Database
 from bot.keyboards import (
     cancel_kb,
     edit_account_fields_kb,
+    edit_photos_kb,
     main_menu_kb,
     moderation_kb,
     my_listings_kb,
@@ -54,6 +55,44 @@ class SellStates(StatesGroup):
     waiting_description = State()
     waiting_owner_username = State()
     editing_field = State()
+    editing_add_photos = State()
+
+
+_RP_SECTION_DEFS = [
+    ("sec_guns", "🔫 QUROLLAR:", "Qurollar"),
+    ("sec_xsuits", "👑 X-SUITLAR:", "X-Suitlar"),
+    ("sec_mythics", "✨ MIFIK KIYIMLAR:", "Mifik kiyimlar"),
+    ("sec_supercars", "🏎 SUPER CAR:", "Super Car"),
+    ("sec_extra", "🎒 QO'SHIMCHA:", "Qo'shimcha"),
+]
+
+
+def _parse_rp_sections(rp_info: str) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {k: [] for k, _, _ in _RP_SECTION_DEFS}
+    if not rp_info:
+        return result
+    blocks = rp_info.split("\n───────────────\n")
+    for block in blocks:
+        lines = [ln.strip() for ln in block.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        header = lines[0]
+        for key, title, _ in _RP_SECTION_DEFS:
+            if header == title:
+                items = [ln[2:].strip() if ln.startswith("• ") else ln for ln in lines[1:]]
+                result[key] = [it for it in items if it]
+                break
+    return result
+
+
+def _build_rp_info(sections_map: dict[str, list[str]]) -> str:
+    sections: list[str] = []
+    for key, title, _ in _RP_SECTION_DEFS:
+        items = sections_map.get(key, [])
+        if items:
+            block = [title] + [f"• {it}" for it in items]
+            sections.append("\n".join(block))
+    return ("\n───────────────\n".join(sections) if sections else "• Oddiy akkaunt")[:1500]
 
 
 @router.message(F.text.in_({"Akkaunt sotish", "💰 Akkaunt sotish"}))
@@ -626,19 +665,44 @@ async def edit_my_listing_field_start(
         await callback.answer("E'lon topilmadi.", show_alert=True)
         return
 
+    sections_map = _parse_rp_sections(acc.get("rp_info") or "")
+    old_values = {
+        "price": format_price_uzs(acc.get("price_usd")),
+        "level": str(acc.get("level") or 0),
+        "collection": str(acc.get("collection_lvl") or 0),
+        "rp_num": str(acc.get("prokachka_cnt") or 0),
+        "sec_guns": ", ".join(sections_map["sec_guns"]) or "Yo'q",
+        "sec_xsuits": ", ".join(sections_map["sec_xsuits"]) or "Yo'q",
+        "sec_mythics": ", ".join(sections_map["sec_mythics"]) or "Yo'q",
+        "sec_supercars": ", ".join(sections_map["sec_supercars"]) or "Yo'q",
+        "sec_extra": ", ".join(sections_map["sec_extra"]) or "Yo'q",
+        "links": acc.get("links_info") or "Yo'q",
+        "owner": acc.get("owner_username") or "Yo'q",
+        "desc": acc.get("description") or "Yo'q",
+    }
     prompts = {
-        "price": "Yangi narxni UZS so'mda kiriting (masalan: 250000):",
+        "price": "Yangi narxni UZS so'mda kiriting (masalan: <code>250000</code>):",
         "level": "Yangi darajani (LVL) kiriting (1–150):",
-        "rp": "Yangi RP / Skinlar ma'lumotini yozing:",
+        "collection": "Yangi Kolleksiya darajasini kiriting (masalan: <code>47</code>):",
+        "rp_num": "Yangi RP sonini kiriting (masalan: <code>20</code>):",
+        "sec_guns": "Yangi Qurollarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
+        "sec_xsuits": "Yangi X-Suitlarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
+        "sec_mythics": "Yangi Mifik kiyimlarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
+        "sec_supercars": "Yangi Super Car larni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
+        "sec_extra": "Yangi Qo'shimcha narsalarni yozing (vergul bilan yoki alohida qatorda; tozalash uchun <code>-</code> yozing):",
         "links": "Yangi ulangan tarmoqlarni yozing:",
+        "owner": "Yangi Joylovchi @username ini kiriting (masalan: <code>@username</code>):",
         "desc": "Yangi tavsifni yozing:",
     }
     await state.set_state(SellStates.editing_field)
     await state.update_data(edit_account_id=account_id, edit_field=field)
     if callback.message:
         e_edit = tg_emoji("5433624716000668886", "✏️")
-        await message.answer(
-            f"{e_edit}\u00A0 <b>#{account_id}:</b> {prompts.get(field, 'Yangi qiymatni kiriting:')}",
+        old_val = html.escape(old_values.get(field, "—"))
+        await callback.message.answer(
+            f"{e_edit}\u00A0 <b>#{account_id} tahrirlash</b>\n\n"
+            f"📌 <b>Hozirgi qiymat:</b>\n<code>{old_val}</code>\n\n"
+            f"{prompts.get(field, 'Yangi qiymatni kiriting:')}",
             reply_markup=cancel_kb(),
         )
     await callback.answer()
@@ -652,10 +716,11 @@ async def edit_my_listing_field_finish(
     if not user:
         return
     data = await state.get_data()
-    account_id = data.get("edit_account_id")
-    field = data.get("edit_field")
+    account_id = int(data.get("edit_account_id", 0))
+    field = str(data.get("edit_field", ""))
     raw = (message.text or "").strip()
 
+    db_field = field
     value: int | str
     if field == "price":
         cleaned = re.sub(
@@ -678,6 +743,36 @@ async def edit_my_listing_field_finish(
             await message.answer("To'g'ri LVL kiriting (1–150).")
             return
         value = int(raw)
+    elif field in ("collection", "rp_num"):
+        if not raw.isdigit() or int(raw) < 0 or int(raw) > 999:
+            await message.answer("To'g'ri raqam kiriting (0–999).")
+            return
+        value = int(raw)
+    elif field == "owner":
+        if not _VALID_USERNAME_RE.match(raw):
+            e_warn = tg_emoji("5211198457208926225", "⚠️")
+            await message.answer(
+                f"{e_warn}\u00A0 <b>Faqat @ bilan boshlanadigan Telegram username yozing!</b> (masalan: <code>@username</code>)"
+            )
+            return
+        value = raw
+    elif field.startswith("sec_"):
+        acc = await db.get_account(account_id)
+        if not acc or acc["seller_id"] != user.id:
+            await state.clear()
+            await message.answer("E'lon topilmadi.")
+            return
+        sections_map = _parse_rp_sections(acc.get("rp_info") or "")
+        if raw in ("-", "yo'q", "yoq"):
+            sections_map[field] = []
+        else:
+            items = _split_items_lines(raw)
+            if not items:
+                await message.answer("Kamida 1 ta nom yozing yoki tozalash uchun <code>-</code> yuboring.")
+                return
+            sections_map[field] = items
+        db_field = "rp"
+        value = _build_rp_info(sections_map)
     else:
         sanitized = raw.strip() if field == "desc" else sanitize_public_text(raw)
         if len(sanitized) < 2:
@@ -685,7 +780,7 @@ async def edit_my_listing_field_finish(
             return
         value = sanitized[:800] if field == "desc" else sanitized[:300]
 
-    ok = await db.update_seller_account_field(int(account_id), user.id, str(field), value)
+    ok = await db.update_seller_account_field(account_id, user.id, db_field, value)
     await state.clear()
     adm = await is_any_admin(user.id, config, db)
 
@@ -695,14 +790,180 @@ async def edit_my_listing_field_finish(
             f"{e_ok}\u00A0 E'lon <b>#{account_id}</b> yangilandi!",
             reply_markup=main_menu_kb(adm),
         )
-        accounts = await db.list_seller_accounts(user.id)
-        if accounts:
-            await message.answer(
-                _build_my_listings_text(accounts),
-                reply_markup=my_listings_kb(accounts),
-            )
+        e_edit = tg_emoji("5433624716000668886", "✏️")
+        await message.answer(
+            f"{e_edit}\u00A0 <b>Akkaunt #{account_id} ni tahrirlash</b>\n\n"
+            "Yana boshqa qismini o'zgartirmoqchimisiz?",
+            reply_markup=edit_account_fields_kb(account_id),
+        )
     else:
         await message.answer(
             "E'lonni yangilab bo'lmadi.",
             reply_markup=main_menu_kb(adm),
         )
+
+
+async def _send_photo_editor(bot: Bot, chat_id: int, acc: dict) -> None:
+    photos: list[str] = acc.get("photos", [])
+    if len(photos) == 1:
+        await bot.send_photo(chat_id=chat_id, photo=photos[0], caption="1-rasm")
+    elif len(photos) >= 2:
+        media = [
+            InputMediaPhoto(media=fid, caption=f"{i + 1}-rasm" if i == 0 else None)
+            for i, fid in enumerate(photos[:10])
+        ]
+        await bot.send_media_group(chat_id=chat_id, media=media)
+    e_photo = tg_emoji("5438256705085400686", "🖼")
+    await bot.send_message(
+        chat_id=chat_id,
+        text=(
+            f"{e_photo}\u00A0 <b>Akkaunt #{acc['id']} rasmlari ({len(photos)}/10 ta):</b>\n\n"
+            "O'chirmoqchi bo'lgan rasmni tanlang yoki yangi rasm qo'shing:"
+        ),
+        reply_markup=edit_photos_kb(acc["id"], len(photos)),
+    )
+
+
+@router.callback_query(F.data.startswith("my_photos:"))
+async def edit_my_photos_open(
+    callback: CallbackQuery, bot: Bot, db: Database
+) -> None:
+    user = callback.from_user
+    if not user:
+        return
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or acc["seller_id"] != user.id:
+        await callback.answer("E'lon topilmadi.", show_alert=True)
+        return
+    await callback.answer()
+    if callback.message:
+        await _send_photo_editor(bot, callback.message.chat.id, acc)
+
+
+@router.callback_query(F.data.startswith("my_pdel:"))
+async def edit_my_photo_delete(
+    callback: CallbackQuery, bot: Bot, db: Database
+) -> None:
+    user = callback.from_user
+    if not user:
+        return
+    _, acc_id_str, idx_str = callback.data.split(":")
+    account_id = int(acc_id_str)
+    idx = int(idx_str)
+    acc = await db.get_account(account_id)
+    if not acc or acc["seller_id"] != user.id:
+        await callback.answer("E'lon topilmadi.", show_alert=True)
+        return
+    photos: list[str] = list(acc.get("photos", []))
+    if len(photos) <= 1:
+        await callback.answer(
+            "Kamida 1 ta rasm qolishi kerak! Avval yangi rasm qo'shing.",
+            show_alert=True,
+        )
+        return
+    if idx < 0 or idx >= len(photos):
+        await callback.answer("Rasm topilmadi.", show_alert=True)
+        return
+    photos.pop(idx)
+    await db.replace_account_photos(account_id, user.id, photos)
+    await callback.answer(f"{idx + 1}-rasm o'chirildi ✅")
+    updated = await db.get_account(account_id)
+    if updated and callback.message:
+        await _send_photo_editor(bot, callback.message.chat.id, updated)
+
+
+@router.callback_query(F.data.startswith("my_padd:"))
+async def edit_my_photo_add_start(
+    callback: CallbackQuery, state: FSMContext, db: Database
+) -> None:
+    user = callback.from_user
+    if not user:
+        return
+    account_id = int(callback.data.split(":")[1])
+    acc = await db.get_account(account_id)
+    if not acc or acc["seller_id"] != user.id:
+        await callback.answer("E'lon topilmadi.", show_alert=True)
+        return
+    cur_photos: list[str] = list(acc.get("photos", []))
+    if len(cur_photos) >= 10:
+        await callback.answer("Maksimal 10 ta rasm yuklangan!", show_alert=True)
+        return
+    await state.set_state(SellStates.editing_add_photos)
+    await state.update_data(edit_photo_account_id=account_id, edit_new_photos=cur_photos)
+    if callback.message:
+        await callback.message.answer(
+            f"📷 <b>Akkaunt #{account_id} ga yangi rasm yuboring</b> "
+            f"(hozir {len(cur_photos)}/10 ta, yana {10 - len(cur_photos)} ta qo'shish mumkin).\n"
+            "Yuklab bo'lgach <b>«Rasmlar tugadi»</b> ni bosing:",
+            reply_markup=photos_upload_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(SellStates.editing_add_photos, F.photo)
+async def edit_my_photo_add_receive(
+    message: Message, state: FSMContext
+) -> None:
+    user = message.from_user
+    if not user or not message.photo:
+        return
+    file_id = message.photo[-1].file_id
+    mg_id = message.media_group_id
+
+    if mg_id:
+        key = (user.id, mg_id)
+        is_first = key not in _ALBUM_BUFFER
+        _ALBUM_BUFFER.setdefault(key, []).append(file_id)
+        if not is_first:
+            return
+        await asyncio.sleep(0.9)
+        batch = _ALBUM_BUFFER.pop(key, [])
+    else:
+        batch = [file_id]
+
+    lock = _ALBUM_LOCKS.setdefault(user.id, asyncio.Lock())
+    async with lock:
+        data = await state.get_data()
+        photos: list[str] = list(data.get("edit_new_photos", []))
+        for fid in batch:
+            if len(photos) < 10:
+                photos.append(fid)
+        await state.update_data(edit_new_photos=photos)
+        await message.answer(
+            f"📷 Jami <b>{len(photos)}/10 ta</b> rasm. Yana yuboring yoki <b>«Rasmlar tugadi»</b> ni bosing:",
+            reply_markup=photos_upload_kb(),
+        )
+
+
+@router.message(
+    SellStates.editing_add_photos,
+    F.text.in_({"Rasmlar tugadi", "✅ Rasmlar tugadi"}),
+)
+async def edit_my_photo_add_done(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user:
+        return
+    data = await state.get_data()
+    account_id = int(data.get("edit_photo_account_id", 0))
+    photos: list[str] = list(data.get("edit_new_photos", []))
+    await state.clear()
+    adm = await is_any_admin(user.id, config, db)
+
+    if not photos or not account_id:
+        await message.answer("Rasm saqlanmadi.", reply_markup=main_menu_kb(adm))
+        return
+
+    await db.replace_account_photos(account_id, user.id, photos)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    await message.answer(
+        f"{e_ok}\u00A0 Akkaunt <b>#{account_id}</b> rasmlari yangilandi ({len(photos)} ta)!",
+        reply_markup=main_menu_kb(adm),
+    )
+    e_edit = tg_emoji("5433624716000668886", "✏️")
+    await message.answer(
+        f"{e_edit}\u00A0 <b>Akkaunt #{account_id} ni tahrirlash</b>",
+        reply_markup=edit_account_fields_kb(account_id),
+    )

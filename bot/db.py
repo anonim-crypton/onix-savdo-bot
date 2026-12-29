@@ -631,8 +631,11 @@ class Database:
         allowed = {
             "price": "price_usd",
             "level": "level",
+            "collection": "collection_lvl",
+            "rp_num": "prokachka_cnt",
             "rp": "rp_info",
             "links": "links_info",
+            "owner": "owner_username",
             "desc": "description",
         }
         col = allowed.get(field)
@@ -645,6 +648,30 @@ class Database:
             )
             await db.commit()
             return cur.rowcount > 0
+
+    async def replace_account_photos(
+        self, account_id: int, seller_id: int, photo_file_ids: list[str]
+    ) -> bool:
+        if not photo_file_ids:
+            return False
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT 1 FROM accounts WHERE id = ? AND seller_id = ?",
+                (account_id, seller_id),
+            )
+            if not await cur.fetchone():
+                return False
+            await db.execute(
+                "DELETE FROM account_photos WHERE account_id = ?",
+                (account_id,),
+            )
+            for idx, fid in enumerate(photo_file_ids[:10]):
+                await db.execute(
+                    "INSERT INTO account_photos (account_id, file_id, position) VALUES (?, ?, ?)",
+                    (account_id, fid, idx),
+                )
+            await db.commit()
+            return True
 
     async def set_account_visibility(self, account_id: int, hide: bool) -> bool:
         target_status = "hidden" if hide else "approved"
