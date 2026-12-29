@@ -2022,8 +2022,8 @@ async def _render_approval_mode_menu(
 async def open_approval_mode(
     callback: CallbackQuery, db: Database, config: Config
 ) -> None:
-    if not callback.from_user or not is_owner(callback.from_user.id, config):
-        await callback.answer("Faqat asosiy egasi o'zgartira oladi!", show_alert=True)
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'zgartira oladi!", show_alert=True)
         return
     await _render_approval_mode_menu(callback, db)
     await callback.answer()
@@ -2033,8 +2033,8 @@ async def open_approval_mode(
 async def set_approval_mode_cb(
     callback: CallbackQuery, db: Database, config: Config
 ) -> None:
-    if not callback.from_user or not is_owner(callback.from_user.id, config):
-        await callback.answer("Faqat asosiy egasi o'zgartira oladi!", show_alert=True)
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'zgartira oladi!", show_alert=True)
         return
     new_mode = callback.data.split(":")[2]
     await db.set_approval_mode(new_mode)

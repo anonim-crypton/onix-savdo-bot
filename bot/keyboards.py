@@ -449,6 +449,14 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5404637341769839442",
             ),
         )
+        kb.row(
+            InlineKeyboardButton(
+                text="E'lon tasdiqlash",
+                callback_data="app_mode:open",
+                style="primary",
+                icon_custom_emoji_id="5983114499614315995",
+            ),
+        )
     if is_own:
         kb.row(
             InlineKeyboardButton(
@@ -470,14 +478,6 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 callback_data="own_deal:unfinished:0",
                 style="danger",
                 icon_custom_emoji_id="5402480696956595387",
-            ),
-        )
-        kb.row(
-            InlineKeyboardButton(
-                text="E'lon tasdiqlash",
-                callback_data="app_mode:open",
-                style="primary",
-                icon_custom_emoji_id="5983114499614315995",
             ),
         )
         kb.row(
