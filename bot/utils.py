@@ -15,7 +15,9 @@ _PHONE_RE = re.compile(r"(\+?\d[\d\-\s]{7,}\d)")
 
 def format_price_uzs(amount: int | float | None) -> str:
     val = int(amount or 0)
-    return f"{val:,}".replace(",", " ") + " so'm"
+    if val >= 1_000_000:
+        return f"{val:,} UZS"
+    return f"{val:,}".replace(",", ".") + " UZS"
 
 
 def sanitize_public_text(text: str) -> str:

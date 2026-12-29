@@ -7,7 +7,9 @@ from aiogram.types import (
     KeyboardButton,
     ReplyKeyboardMarkup,
 )
-from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+
+from bot.utils import format_price_uzs, ReplyKeyboardBuilder
 
 
 def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
@@ -119,13 +121,13 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.row(
         InlineKeyboardButton(
-            text="0 – 300 000 so'm",
+            text="0 – 300.000 UZS",
             callback_data="filter:0:300000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="300 001 – 700 000",
+            text="300.001 – 700.000",
             callback_data="filter:300001:700000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
@@ -133,13 +135,13 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="700 001 – 1 500 000",
+            text="700.001 – 1,500,000",
             callback_data="filter:700001:1500000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="1 500 001 – 3 000 000",
+            text="1,500,001 – 3,000,000",
             callback_data="filter:1500001:3000000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
@@ -147,13 +149,13 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="3 000 001 – 5 000 000",
+            text="3,000,001 – 5,000,000",
             callback_data="filter:3000001:5000000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="5 000 000+ so'm",
+            text="5,000,000+ UZS",
             callback_data="filter:5000001:999999999",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
@@ -538,7 +540,7 @@ def approved_accounts_list_kb(
         )
         kb.row(
             InlineKeyboardButton(
-                text=f"#{r['id']} ({r['price_usd']:,} so'm) — {adm_label}".replace(",", " "),
+                text=f"#{r['id']} ({format_price_uzs(r['price_usd'])}) — {adm_label}",
                 callback_data=f"adm_appr_v:{r['id']}:{page}",
                 style="primary",
                 icon_custom_emoji_id="5465645565503123133",
@@ -996,7 +998,7 @@ def admin_sold_accounts_kb(sold_list: list[dict]) -> InlineKeyboardMarkup:
     for s in sold_list[:15]:
         kb.row(
             InlineKeyboardButton(
-                text=f"Akkaunt #{s['account_id']} ({s['price_usd']:,} so'm | {s['level']} LVL)".replace(",", " "),
+                text=f"Akkaunt #{s['account_id']} ({format_price_uzs(s['price_usd'])} | {s['level']} LVL)",
                 callback_data=f"adm_sold_view:{s['account_id']}",
                 style="success",
                 icon_custom_emoji_id="5465645565503123133",
@@ -1097,7 +1099,7 @@ def user_detail_kb(
         photos_cnt = len(acc.get("photos", []))
         kb.row(
             InlineKeyboardButton(
-                text=f"Akkaunt #{acc['id']} ({acc['price_usd']:,} so'm, {photos_cnt} rasm) [{acc['status']}]".replace(",", " "),
+                text=f"Akkaunt #{acc['id']} ({format_price_uzs(acc['price_usd'])}, {photos_cnt} rasm) [{acc['status']}]",
                 callback_data=f"u_acc:{acc['id']}:0:{user_id}:{back_page}",
                 style="primary",
                 icon_custom_emoji_id="5972291697424473566",
