@@ -112,6 +112,8 @@ class Database:
                 await db.execute("ALTER TABLE accounts ADD COLUMN collection_lvl INTEGER NOT NULL DEFAULT 0")
             if "prokachka_cnt" not in cols:
                 await db.execute("ALTER TABLE accounts ADD COLUMN prokachka_cnt INTEGER NOT NULL DEFAULT 0")
+            if "moderated_at" not in cols:
+                await db.execute("ALTER TABLE accounts ADD COLUMN moderated_at TEXT")
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS deals (
@@ -281,6 +283,29 @@ class Database:
             )
             row = await cur.fetchone()
             return dict(row) if row else None
+
+    async def list_manually_approved_accounts(
+        self, offset: int = 0, limit: int = 10
+    ) -> tuple[list[dict[str, Any]], int]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur_cnt = await db.execute(
+                "SELECT COUNT(*) FROM accounts WHERE status = 'approved' AND moderated_by IS NOT NULL"
+            )
+            total = int((await cur_cnt.fetchone())[0])
+            cur = await db.execute(
+                """
+                SELECT a.id, a.price_usd, a.level, a.moderated_by, a.moderated_at,
+                       ua.username AS admin_username, ua.full_name AS admin_name
+                FROM accounts a
+                LEFT JOIN users ua ON ua.user_id = a.moderated_by
+                WHERE a.status = 'approved' AND a.moderated_by IS NOT NULL
+                ORDER BY a.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                (limit, offset),
+            )
+            return [dict(r) for r in await cur.fetchall()], total
 
     async def list_accounts_by_status(
         self, status: str, offset: int = 0, limit: int = 10
@@ -520,7 +545,7 @@ class Database:
             cur = await db.execute(
                 """
                 UPDATE accounts
-                SET status = ?, moderated_by = ?, reject_reason = ?
+                SET status = ?, moderated_by = ?, moderated_at = datetime('now', '+5 hours'), reject_reason = ?
                 WHERE id = ? AND status = 'pending'
                 """,
                 (new_status, admin_id, reject_reason, account_id),

@@ -209,10 +209,10 @@ def buyer_carousel_kb(
             ),
         )
 
-    # 2-qator: Sotib olish
+    # 2-qator: Smena uchun
     kb.row(
         InlineKeyboardButton(
-            text="Sotib olish",
+            text="Smena uchun",
             callback_data=f"b_buy:{account_id}",
             style="success",
             icon_custom_emoji_id="5974587847070457906",
@@ -442,6 +442,12 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 style="success",
                 icon_custom_emoji_id="5434124787632877388",
             ),
+            InlineKeyboardButton(
+                text="Tasdiqlangan e'lonlar",
+                callback_data="adm_appr:0",
+                style="primary",
+                icon_custom_emoji_id="5404637341769839442",
+            ),
         )
     if is_own:
         kb.row(
@@ -518,6 +524,78 @@ def approval_mode_kb(mode: str) -> InlineKeyboardMarkup:
         )
     )
     return kb.as_markup()
+
+
+def approved_accounts_list_kb(
+    rows: list[dict], page: int, total_pages: int
+) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for r in rows:
+        adm_label = (
+            f"@{r['admin_username']}"
+            if r.get("admin_username")
+            else (r.get("admin_name") or f"ID {r.get('moderated_by')}")
+        )
+        kb.row(
+            InlineKeyboardButton(
+                text=f"#{r['id']} (${r['price_usd']}) — {adm_label}",
+                callback_data=f"adm_appr_v:{r['id']}:{page}",
+                style="primary",
+                icon_custom_emoji_id="5465645565503123133",
+            )
+        )
+    if total_pages > 1:
+        nav: list[InlineKeyboardButton] = []
+        if page > 0:
+            nav.append(
+                InlineKeyboardButton(
+                    text="Oldingi",
+                    callback_data=f"adm_appr:{page - 1}",
+                    style="primary",
+                    icon_custom_emoji_id="5971875759906626201",
+                )
+            )
+        nav.append(
+            InlineKeyboardButton(
+                text=f"{page + 1}/{total_pages}",
+                callback_data="noop",
+                style="primary",
+            )
+        )
+        if page + 1 < total_pages:
+            nav.append(
+                InlineKeyboardButton(
+                    text="Keyingi",
+                    callback_data=f"adm_appr:{page + 1}",
+                    style="primary",
+                    icon_custom_emoji_id="5972181638887513495",
+                )
+            )
+        kb.row(*nav)
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            style="primary",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def approved_account_back_kb(page: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Ro'yxatga qaytish",
+                    callback_data=f"adm_appr:{page}",
+                    style="primary",
+                    icon_custom_emoji_id="5433866226306692071",
+                )
+            ]
+        ]
+    )
 
 
 def owner_list_nav_kb(prefix: str, page: int, total_pages: int) -> InlineKeyboardMarkup:

@@ -27,6 +27,8 @@ from bot.keyboards import (
     admin_panel_kb,
     admin_sold_accounts_kb,
     approval_mode_kb,
+    approved_account_back_kb,
+    approved_accounts_list_kb,
     backup_calendar_kb,
     broadcast_buttons_step_kb,
     broadcast_confirm_kb,
@@ -2122,3 +2124,103 @@ async def owner_server_status(
         except TelegramBadRequest:
             await callback.message.answer(text, reply_markup=kb)
     await callback.answer("Yangilandi ✅")
+
+
+@router.callback_query(F.data.startswith("adm_appr:"))
+async def list_manually_approved(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    page = max(0, int(callback.data.split(":")[1]))
+    per_page = 10
+    rows, total = await db.list_manually_approved_accounts(
+        offset=page * per_page, limit=per_page
+    )
+    total_pages = max(1, (total + per_page - 1) // per_page)
+
+    e_ok = tg_emoji("5404637341769839442", "✅")
+    lines = [f"{e_ok}\u00A0 <b>Qo'lda tasdiqlangan e'lonlar ({total} ta):</b>\n"]
+    if not rows:
+        lines.append("<i>Hozircha qo'lda tasdiqlangan faol e'lonlar yo'q.</i>")
+    else:
+        for r in rows:
+            adm_u = (
+                f"@{html.escape(r['admin_username'])}"
+                if r.get("admin_username")
+                else (
+                    html.escape(r.get("admin_name") or "")
+                    or f"ID {r.get('moderated_by')}"
+                )
+            )
+            m_time = r.get("moderated_at") or "noma'lum"
+            lines.append(
+                f"• <b>#{r['id']}</b> (${r['price_usd']} | {r['level']} LVL) — "
+                f"Admin: {adm_u} | 🕒 <code>{m_time}</code>"
+            )
+
+    text = "\n".join(lines)
+    kb = approved_accounts_list_kb(rows, page, total_pages)
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=kb)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("adm_appr_v:"))
+async def view_manually_approved_account(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+
+    _, acc_id_str, page_str = callback.data.split(":")
+    acc = await db.get_account(int(acc_id_str))
+    if not acc:
+        await callback.answer("E'lon topilmadi (sotilgan yoki o'chirilgan).", show_alert=True)
+        return
+
+    adm_row = await db.get_user(acc["moderated_by"]) if acc.get("moderated_by") else None
+    adm_link = (
+        format_user_link(acc["moderated_by"], adm_row)
+        if acc.get("moderated_by")
+        else "noma'lum"
+    )
+    m_time = acc.get("moderated_at") or "noma'lum"
+    e_ok = tg_emoji("5404637341769839442", "✅")
+    header_info = (
+        f"{e_ok}\u00A0 <b>Tasdiqlagan admin:</b> {adm_link}\n"
+        f"🕒 <b>Tasdiqlangan vaqt:</b> <code>{m_time}</code>\n\n"
+    )
+    caption = header_info + format_account_caption(acc, for_moderation=False)
+    back_kb = approved_account_back_kb(int(page_str))
+    await callback.answer()
+
+    if callback.message:
+        chat_id = callback.message.chat.id
+        photos = acc.get("photos", [])[:10]
+        if len(photos) == 1 and len(caption) <= 1024:
+            await bot.send_photo(
+                chat_id=chat_id,
+                photo=photos[0],
+                caption=caption,
+                parse_mode="HTML",
+                reply_markup=back_kb,
+            )
+        else:
+            if len(photos) == 1:
+                await bot.send_photo(chat_id=chat_id, photo=photos[0])
+            elif len(photos) >= 2:
+                media = [InputMediaPhoto(media=fid) for fid in photos]
+                await bot.send_media_group(chat_id=chat_id, media=media)
+            await bot.send_message(
+                chat_id=chat_id,
+                text=caption,
+                parse_mode="HTML",
+                reply_markup=back_kb,
+            )
