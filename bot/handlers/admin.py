@@ -854,7 +854,7 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
         f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
         f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
         f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
-        f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> ${adm['earned']}"
+        f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> {format_price_uzs(adm['earned'])}"
     )
     if callback.message:
         try:
@@ -900,7 +900,7 @@ async def toggle_helper_ban(
             f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
             f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
             f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
-            f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> ${adm['earned']}"
+            f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> {format_price_uzs(adm['earned'])}"
         )
         try:
             await callback.message.edit_text(
@@ -1049,7 +1049,7 @@ async def show_stats(callback: CallbackQuery, db: Database, config: Config) -> N
         f"Kutilmoqda: {acc.get('pending', 0)} | Sotilgan: {acc.get('sold', 0)} | Rad: {acc.get('rejected', 0)}",
         f"{e_deal}\u00A0 <b>Bitimlar:</b> Ochiq: {deals.get('open', 0)} | "
         f"Jarayonda: {deals.get('in_progress', 0)} | Yopilgan: {deals.get('completed', 0)} | Bekor: {deals.get('cancelled', 0)}",
-        f"{e_money}\u00A0 <b>Jami komissiya tushumi:</b> ${st['total_revenue']}\n",
+        f"{e_money}\u00A0 <b>Jami komissiya tushumi:</b> {format_price_uzs(st['total_revenue'])}\n",
         f"{e_adm}\u00A0 <b>Adminlar kesimida (yopilgan bitimlar):</b>",
     ]
     if not st["admin_stats"]:
@@ -1057,7 +1057,7 @@ async def show_stats(callback: CallbackQuery, db: Database, config: Config) -> N
     else:
         for row in st["admin_stats"]:
             name = html.escape(row.get("full_name") or str(row["admin_id"]))
-            lines.append(f"• {name}: <b>{row['closed_cnt']} ta</b> (${row['earned']})")
+            lines.append(f"• {name}: <b>{row['closed_cnt']} ta</b> ({format_price_uzs(row['earned'])})")
 
     if callback.message:
         await callback.message.answer("\n".join(lines))
