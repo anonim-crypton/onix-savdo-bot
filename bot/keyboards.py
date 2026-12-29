@@ -7,9 +7,9 @@ from aiogram.types import (
     KeyboardButton,
     ReplyKeyboardMarkup,
 )
-from aiogram.utils.keyboard import InlineKeyboardBuilder
+from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 
-from bot.utils import format_price_uzs, ReplyKeyboardBuilder
+from bot.utils import format_price_uzs
 
 
 def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
