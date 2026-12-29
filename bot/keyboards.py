@@ -127,7 +127,7 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="300,000 – 700,000",
+            text="300,000 – 700,000 UZS",
             callback_data="filter:300000:700000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
@@ -135,13 +135,13 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="700,000 – 1,500,000",
+            text="700,000 – 1,500,000 UZS",
             callback_data="filter:700000:1500000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
         ),
         InlineKeyboardButton(
-            text="1,500,000 – 3,000,000",
+            text="1,500,000 – 3,000,000 UZS",
             callback_data="filter:1500000:3000000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
@@ -149,7 +149,7 @@ def budget_filter_kb() -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="3,000,000 – 5,000,000",
+            text="3,000,000 – 5,000,000 UZS",
             callback_data="filter:3000000:5000000",
             style="success",
             icon_custom_emoji_id="5409048419211682843",
