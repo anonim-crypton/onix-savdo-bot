@@ -121,9 +121,23 @@ async def start_sell(message: Message, state: FSMContext, db: Database, config: 
             await message.answer("Hozircha faol yordamchi adminlar yo'q. Keyinroq urinib ko'ring.")
             return
         e_user = tg_emoji("5972291697424473566", "👨‍💼")
+        grouped: dict[str, list[dict]] = {}
+        for a in admins:
+            gname = a.get("group_name") or "Boshqa adminlar"
+            grouped.setdefault(gname, []).append(a)
+        lines = [f"{e_user}\u00A0 <b>QAYSI ADMIN BILAN ISHLAYSIZ?</b>\n"]
+        for gname, g_admins in grouped.items():
+            lines.append(f"\n📢 <b>{html.escape(gname)}</b>")
+            for idx, a in enumerate(g_admins, start=1):
+                uname = (
+                    f"@{html.escape(a['username'])}"
+                    if a.get("username")
+                    else html.escape(a.get("full_name") or str(a["user_id"]))
+                )
+                lines.append(f"{idx}) {uname}")
+        lines.append("\nQuyidagi tugmalardan kerakli adminni tanlang:")
         await message.answer(
-            f"{e_user}\u00A0 <b>Qaysi admin bilan akkaunt sotmoqchisiz?</b>\n\n"
-            "Quyidagi adminlardan birini tanlang:",
+            "\n".join(lines),
             reply_markup=choose_helper_admin_kb(admins),
         )
         return

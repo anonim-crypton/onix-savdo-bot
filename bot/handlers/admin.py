@@ -26,11 +26,14 @@ from bot.backup import create_daily_backup, list_backup_dates
 from bot.config import Config
 from bot.db import Database
 from bot.keyboards import (
+    admin_group_detail_kb,
+    admin_groups_list_kb,
     admin_panel_kb,
     admin_sold_accounts_kb,
     approval_mode_kb,
     approved_account_back_kb,
     approved_accounts_list_kb,
+    assign_admin_group_kb,
     backup_calendar_kb,
     broadcast_buttons_step_kb,
     broadcast_confirm_kb,
@@ -87,6 +90,8 @@ class AdminStates(StatesGroup):
     waiting_listing_fee = State()
     waiting_card_input = State()
     waiting_topup_amount = State()
+    waiting_group_name = State()
+    waiting_group_rename = State()
 
 
 @router.message(Command("admin"))
@@ -858,6 +863,7 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
     uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
     is_banned = bool(adm.get("is_banned"))
     status_str = "⛔ Bloklangan" if is_banned else "✅ Faol"
+    grp_str = html.escape(adm.get("group_name") or "Biriktirilmagan")
     e_adm = tg_emoji("5972291697424473566", "👨‍💼")
     e_links = tg_emoji("6276229331618372151", "🔗")
     e_ok = tg_emoji("5971815857997750999", "✅")
@@ -868,6 +874,7 @@ async def view_helper_admin(callback: CallbackQuery, db: Database, config: Confi
         f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
         f"{e_adm}\u00A0 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
         f"{e_links}\u00A0 <b>Username:</b> {uname}\n"
+        f"📢 <b>Kanal / Guruh:</b> {grp_str}\n"
         f"🔒 <b>Holati:</b> {status_str}\n"
         f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
         f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
@@ -2718,3 +2725,224 @@ async def change_payment_card_finish(
     await db.set_payment_card(ctype, num.strip()[:30], holder.strip()[:60])
     await message.answer("✅ Karta saqlandi!", reply_markup=main_menu_kb(True))
     await _render_payment_settings(message, db)
+
+
+# ==================== SUPER ADMIN: KANAL / GURUHLAR BOSHQARUVI ====================
+
+
+async def _render_admin_groups_list(
+    target: CallbackQuery | Message, db: Database
+) -> None:
+    groups = await db.list_admin_groups()
+    text = (
+        f"📢 <b>Admin guruhlari / kanallari ({len(groups)} ta)</b>\n\n"
+        "Bu yerdan DIKTATOR SALE, JAST ME kabi guruhlarni qo'shishingiz, "
+        "nomini tahrirlashingiz yoki o'chirishingiz mumkin:"
+    )
+    kb = admin_groups_list_kb(groups)
+    if isinstance(target, CallbackQuery) and target.message:
+        try:
+            await target.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await target.message.answer(text, reply_markup=kb)
+    elif isinstance(target, Message):
+        await target.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "ag:list")
+async def admin_groups_list_cb(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await _render_admin_groups_list(callback, db)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "ag:add")
+async def admin_group_add_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_group_name)
+    if callback.message:
+        await callback.message.answer(
+            "📢 <b>Yangi guruh / kanal nomini yozing</b> (masalan: <code>DIKTATOR SALE</code>):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_group_name)
+async def admin_group_add_finish(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    name = (message.text or "").strip()[:50]
+    if len(name) < 2:
+        await message.answer("Kamida 2 ta belgi yozing.")
+        return
+    await state.clear()
+    try:
+        await db.create_admin_group(name)
+        await message.answer(
+            f"✅ Guruh qo'shildi: <b>{html.escape(name)}</b>",
+            reply_markup=main_menu_kb(True, is_own=is_owner(message.from_user.id, config)),
+        )
+    except Exception:
+        await message.answer(
+            "⚠️ Bunday nomli guruh allaqachon mavjud.",
+            reply_markup=main_menu_kb(True, is_own=is_owner(message.from_user.id, config)),
+        )
+    await _render_admin_groups_list(message, db)
+
+
+@router.callback_query(F.data.startswith("ag:view:"))
+async def admin_group_view_cb(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    gid = int(callback.data.split(":")[2])
+    groups = await db.list_admin_groups()
+    grp = next((g for g in groups if g["id"] == gid), None)
+    if not grp:
+        await callback.answer("Guruh topilmadi.", show_alert=True)
+        return
+    admins = [a for a in await db.list_helper_admins() if a.get("group_id") == gid]
+    adm_lines = [
+        f"• @{html.escape(a['username'])}" if a.get("username") else f"• ID {a['user_id']}"
+        for a in admins
+    ]
+    text = (
+        f"📢 <b>Guruh:</b> {html.escape(grp['name'])}\n"
+        f"👥 <b>Adminlar ({len(admins)} ta):</b>\n"
+        + ("\n".join(adm_lines) if adm_lines else "<i>Hali admin biriktirilmagan</i>")
+    )
+    if callback.message:
+        try:
+            await callback.message.edit_text(text, reply_markup=admin_group_detail_kb(gid))
+        except TelegramBadRequest:
+            await callback.message.answer(text, reply_markup=admin_group_detail_kb(gid))
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ag:rename:"))
+async def admin_group_rename_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    gid = int(callback.data.split(":")[2])
+    await state.set_state(AdminStates.waiting_group_rename)
+    await state.update_data(rename_group_id=gid)
+    if callback.message:
+        await callback.message.answer("✏️ <b>Yangi nomini yozing:</b>", reply_markup=cancel_kb())
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_group_rename)
+async def admin_group_rename_finish(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    new_name = (message.text or "").strip()[:50]
+    if len(new_name) < 2:
+        await message.answer("Kamida 2 ta belgi yozing.")
+        return
+    data = await state.get_data()
+    gid = int(data.get("rename_group_id", 0))
+    await state.clear()
+    try:
+        await db.rename_admin_group(gid, new_name)
+        await message.answer(
+            f"✅ Guruh nomi <b>{html.escape(new_name)}</b> ga o'zgartirildi!",
+            reply_markup=main_menu_kb(True, is_own=is_owner(message.from_user.id, config)),
+        )
+    except Exception:
+        await message.answer(
+            "⚠️ Bunday nomli guruh allaqachon mavjud.",
+            reply_markup=main_menu_kb(True, is_own=is_owner(message.from_user.id, config)),
+        )
+    await _render_admin_groups_list(message, db)
+
+
+@router.callback_query(F.data.startswith("ag:del:"))
+async def admin_group_delete_cb(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    gid = int(callback.data.split(":")[2])
+    await db.delete_admin_group(gid)
+    await _render_admin_groups_list(callback, db)
+    await callback.answer("Guruh o'chirildi ✅")
+
+
+@router.callback_query(F.data.startswith("ha_grp:"))
+async def helper_assign_group_menu(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    target_id = int(callback.data.split(":")[1])
+    groups = await db.list_admin_groups()
+    if callback.message:
+        try:
+            await callback.message.edit_text(
+                f"📢 <b>Admin (<code>{target_id}</code>) uchun guruh / kanalni tanlang:</b>",
+                reply_markup=assign_admin_group_kb(target_id, groups),
+            )
+        except TelegramBadRequest:
+            await callback.message.answer(
+                f"📢 <b>Admin (<code>{target_id}</code>) uchun guruh / kanalni tanlang:</b>",
+                reply_markup=assign_admin_group_kb(target_id, groups),
+            )
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("ha_setgrp:"))
+async def helper_assign_group_save(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    _, uid_str, gid_str = callback.data.split(":")
+    target_id = int(uid_str)
+    gid = int(gid_str)
+    await db.set_helper_admin_group(target_id, gid if gid > 0 else None)
+    await callback.answer("Guruh saqlandi ✅")
+    adm = await db.get_helper_admin_details(target_id)
+    if adm and callback.message:
+        uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
+        is_banned = bool(adm.get("is_banned"))
+        status_str = "⛔ Bloklangan" if is_banned else "✅ Faol"
+        grp_str = html.escape(adm.get("group_name") or "Biriktirilmagan")
+        text = (
+            f"👨‍💼 <b>Yordamchi admin ma'lumotlari</b>\n\n"
+            f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
+            f"👤 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
+            f"🔗 <b>Username:</b> {uname}\n"
+            f"📢 <b>Kanal / Guruh:</b> {grp_str}\n"
+            f"🔒 <b>Holati:</b> {status_str}\n"
+            f"📅 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
+            f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
+            f"✅ <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
+            f"💵 <b>Jami keltirgan komissiya:</b> {format_price_uzs(adm['earned'])}"
+        )
+        try:
+            await callback.message.edit_text(
+                text, reply_markup=helper_admin_detail_kb(target_id, is_banned)
+            )
+        except TelegramBadRequest:
+            pass

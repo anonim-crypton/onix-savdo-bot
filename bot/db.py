@@ -55,10 +55,20 @@ class Database:
             )
             await db.execute(
                 """
+                CREATE TABLE IF NOT EXISTS admin_groups (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL UNIQUE,
+                    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            await db.execute(
+                """
                 CREATE TABLE IF NOT EXISTS admins (
                     user_id INTEGER PRIMARY KEY,
                     added_by INTEGER NOT NULL,
                     balance_uzs INTEGER NOT NULL DEFAULT 0,
+                    group_id INTEGER,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
                 );
                 """
@@ -67,6 +77,8 @@ class Database:
             adm_cols = {r[1] for r in await cur_adm.fetchall()}
             if "balance_uzs" not in adm_cols:
                 await db.execute("ALTER TABLE admins ADD COLUMN balance_uzs INTEGER NOT NULL DEFAULT 0")
+            if "group_id" not in adm_cols:
+                await db.execute("ALTER TABLE admins ADD COLUMN group_id INTEGER")
             await db.execute(
                 """
                 CREATE TABLE IF NOT EXISTS sell_requests (
@@ -284,13 +296,15 @@ class Database:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
-                SELECT a.user_id, a.created_at, u.username, u.full_name,
+                SELECT a.user_id, a.created_at, a.group_id, g.name AS group_name,
+                       u.username, u.full_name,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
                        (SELECT COALESCE(SUM(d.fee_total_usd), 0) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS earned
                 FROM admins a
                 LEFT JOIN users u ON u.user_id = a.user_id
-                ORDER BY a.created_at DESC
+                LEFT JOIN admin_groups g ON g.id = a.group_id
+                ORDER BY COALESCE(g.id, 999999) ASC, a.created_at DESC
                 """
             )
             return [dict(r) for r in await cur.fetchall()]
@@ -300,13 +314,15 @@ class Database:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
-                SELECT a.user_id, a.created_at, a.added_by, a.balance_uzs, u.username, u.full_name,
+                SELECT a.user_id, a.created_at, a.added_by, a.balance_uzs, a.group_id, g.name AS group_name,
+                       u.username, u.full_name,
                        COALESCE(u.is_banned, 0) AS is_banned,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
                        (SELECT COALESCE(SUM(d.fee_total_usd), 0) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS earned
                 FROM admins a
                 LEFT JOIN users u ON u.user_id = a.user_id
+                LEFT JOIN admin_groups g ON g.id = a.group_id
                 WHERE a.user_id = ?
                 """,
                 (user_id,),
@@ -319,14 +335,63 @@ class Database:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
-                SELECT a.user_id, a.balance_uzs, u.username, u.full_name
+                SELECT a.user_id, a.balance_uzs, a.group_id, g.name AS group_name,
+                       u.username, u.full_name
                 FROM admins a
                 LEFT JOIN users u ON u.user_id = a.user_id
+                LEFT JOIN admin_groups g ON g.id = a.group_id
                 WHERE COALESCE(u.is_banned, 0) = 0
-                ORDER BY a.created_at ASC
+                ORDER BY COALESCE(g.id, 999999) ASC, a.created_at ASC
                 """
             )
             return [dict(r) for r in await cur.fetchall()]
+
+    async def list_admin_groups(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT g.*,
+                       (SELECT COUNT(*) FROM admins a WHERE a.group_id = g.id) AS admins_cnt
+                FROM admin_groups g
+                ORDER BY g.id ASC
+                """
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def create_admin_group(self, name: str) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "INSERT INTO admin_groups (name) VALUES (?)",
+                (name.strip(),),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+
+    async def rename_admin_group(self, group_id: int, new_name: str) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "UPDATE admin_groups SET name = ? WHERE id = ?",
+                (new_name.strip(), group_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def delete_admin_group(self, group_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute("UPDATE admins SET group_id = NULL WHERE group_id = ?", (group_id,))
+            cur = await db.execute("DELETE FROM admin_groups WHERE id = ?", (group_id,))
+            await db.commit()
+            return cur.rowcount > 0
+
+    async def set_helper_admin_group(self, user_id: int, group_id: int | None) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "UPDATE admins SET group_id = ? WHERE user_id = ?",
+                (group_id, user_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
 
     async def get_helper_balance(self, user_id: int) -> int:
         async with aiosqlite.connect(self.path) as db:

@@ -124,9 +124,11 @@ def choose_helper_admin_kb(admins: list[dict]) -> InlineKeyboardMarkup:
             if a.get("username")
             else (a.get("full_name") or f"Admin {a['user_id']}")
         )
+        grp = a.get("group_name")
+        btn_text = f"{grp} | {name}" if grp else name
         kb.row(
             InlineKeyboardButton(
-                text=name[:45],
+                text=btn_text[:48],
                 callback_data=f"sell_adm:{a['user_id']}",
                 style="primary",
                 icon_custom_emoji_id="5972291697424473566",
@@ -1454,14 +1456,23 @@ def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for a in admins:
         name = f"@{a['username']}" if a.get("username") else (a.get("full_name") or str(a["user_id"]))
+        grp = f" [{a['group_name']}]" if a.get("group_name") else ""
         kb.row(
             InlineKeyboardButton(
-                text=f"{name} | {a['closed_cnt']} ta yopilgan",
+                text=f"{name}{grp} | {a['closed_cnt']} ta",
                 callback_data=f"ha_view:{a['user_id']}",
                 style="primary",
                 icon_custom_emoji_id="5972291697424473566",
             )
         )
+    kb.row(
+        InlineKeyboardButton(
+            text="Kanal / Guruhlarni boshqarish",
+            callback_data="ag:list",
+            style="primary",
+            icon_custom_emoji_id="5434124787632877388",
+        )
+    )
     kb.row(
         InlineKeyboardButton(
             text="Yangi admin qo'shish",
@@ -1476,6 +1487,91 @@ def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
             callback_data="adm:home",
             style="primary",
             icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def admin_groups_list_kb(groups: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for g in groups:
+        kb.row(
+            InlineKeyboardButton(
+                text=f"📢 {g['name']} ({g['admins_cnt']} admin)",
+                callback_data=f"ag:view:{g['id']}",
+                style="primary",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Yangi guruh / kanal qo'shish",
+            callback_data="ag:add",
+            style="success",
+            icon_custom_emoji_id="5974531823517050320",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="⬅️ Yordamchi adminlar",
+            callback_data="adm:helpers",
+            style="primary",
+        )
+    )
+    return kb.as_markup()
+
+
+def admin_group_detail_kb(group_id: int) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Nomini o'zgartirish",
+                    callback_data=f"ag:rename:{group_id}",
+                    style="primary",
+                    icon_custom_emoji_id="5433624716000668886",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="Guruhni o'chirish",
+                    callback_data=f"ag:del:{group_id}",
+                    style="danger",
+                    icon_custom_emoji_id="5974547070650948587",
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⬅️ Guruhlar ro'yxati",
+                    callback_data="ag:list",
+                    style="primary",
+                )
+            ],
+        ]
+    )
+
+
+def assign_admin_group_kb(user_id: int, groups: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for g in groups:
+        kb.row(
+            InlineKeyboardButton(
+                text=f"📢 {g['name']}",
+                callback_data=f"ha_setgrp:{user_id}:{g['id']}",
+                style="primary",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Guruhsiz (Boshqa)",
+            callback_data=f"ha_setgrp:{user_id}:0",
+            style="danger",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Orqaga",
+            callback_data=f"ha_view:{user_id}",
+            style="primary",
         )
     )
     return kb.as_markup()
@@ -1499,6 +1595,14 @@ def helper_admin_detail_kb(user_id: int, is_banned: bool = False) -> InlineKeybo
     )
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Guruhini almashtirish",
+                    callback_data=f"ha_grp:{user_id}",
+                    style="primary",
+                    icon_custom_emoji_id="5433624716000668886",
+                )
+            ],
             [ban_btn],
             [
                 InlineKeyboardButton(
