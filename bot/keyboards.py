@@ -12,8 +12,50 @@ from aiogram.utils.keyboard import InlineKeyboardBuilder, ReplyKeyboardBuilder
 from bot.utils import format_price_uzs
 
 
-def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
+def main_menu_kb(
+    is_adm: bool = False,
+    is_helper: bool = False,
+    topup_enabled: bool = True,
+) -> ReplyKeyboardMarkup:
     kb = ReplyKeyboardBuilder()
+    if is_helper:
+        kb.row(
+            KeyboardButton(
+                text="Zakazlar",
+                style="primary",
+                icon_custom_emoji_id="5983591923883972553",
+            ),
+            KeyboardButton(
+                text="E'lon joylash",
+                style="success",
+                icon_custom_emoji_id="5434151601113705962",
+            ),
+        )
+        row2 = [
+            KeyboardButton(
+                text="Joylangan e'lonlarim",
+                style="primary",
+                icon_custom_emoji_id="5434124787632877388",
+            )
+        ]
+        if topup_enabled:
+            row2.append(
+                KeyboardButton(
+                    text="Hisob to'ldirish",
+                    style="success",
+                    icon_custom_emoji_id="5409048419211682843",
+                )
+            )
+        kb.row(*row2)
+        kb.row(
+            KeyboardButton(
+                text="Admin panel",
+                style="danger",
+                icon_custom_emoji_id="5211080779399980763",
+            )
+        )
+        return kb.as_markup(resize_keyboard=True)
+
     kb.row(
         KeyboardButton(
             text="Akkaunt sotib olish",
@@ -26,26 +68,19 @@ def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
             icon_custom_emoji_id="5434151601113705962",
         ),
     )
-    kb.row(
-        KeyboardButton(
-            text="Mening e'lonlarim",
-            style="primary",
-            icon_custom_emoji_id="5434124787632877388",
-        ),
-        KeyboardButton(
-            text="Qoidalar va xizmat haqi",
-            style="primary",
-            icon_custom_emoji_id="5433780275421161370",
-        ),
-    )
-    kb.row(
-        KeyboardButton(
-            text="Yordam",
-            style="primary",
-            icon_custom_emoji_id="5974259690094206575",
-        ),
-    )
     if is_adm:
+        kb.row(
+            KeyboardButton(
+                text="Mening e'lonlarim",
+                style="primary",
+                icon_custom_emoji_id="5434124787632877388",
+            ),
+            KeyboardButton(
+                text="Yordam",
+                style="primary",
+                icon_custom_emoji_id="5974259690094206575",
+            ),
+        )
         kb.row(
             KeyboardButton(
                 text="Admin panel",
@@ -53,7 +88,62 @@ def main_menu_kb(is_adm: bool = False) -> ReplyKeyboardMarkup:
                 icon_custom_emoji_id="5211080779399980763",
             )
         )
+    else:
+        kb.row(
+            KeyboardButton(
+                text="Yordam",
+                style="primary",
+                icon_custom_emoji_id="5974259690094206575",
+            ),
+        )
     return kb.as_markup(resize_keyboard=True)
+
+
+def choose_helper_admin_kb(admins: list[dict]) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    for a in admins:
+        name = (
+            f"@{a['username']}"
+            if a.get("username")
+            else (a.get("full_name") or f"Admin {a['user_id']}")
+        )
+        kb.row(
+            InlineKeyboardButton(
+                text=name[:45],
+                callback_data=f"sell_adm:{a['user_id']}",
+                style="primary",
+                icon_custom_emoji_id="5972291697424473566",
+            )
+        )
+    return kb.as_markup()
+
+
+def helper_zakaz_contact_kb(
+    user_id: int, username: str | None, req_id: int | None = None
+) -> InlineKeyboardMarkup:
+    url = f"https://t.me/{username}" if username else f"tg://user?id={user_id}"
+    rows: list[list[InlineKeyboardButton]] = [
+        [
+            InlineKeyboardButton(
+                text="Xaridorga yozish",
+                url=url,
+                style="success",
+                icon_custom_emoji_id="5402612462258268459",
+            )
+        ]
+    ]
+    if req_id is not None:
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text="Yopish",
+                    callback_data=f"sr_close:{req_id}",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                )
+            ]
+        )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def cancel_kb() -> ReplyKeyboardMarkup:
@@ -552,6 +642,20 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5983114499614315995",
             ),
         )
+        kb.row(
+            InlineKeyboardButton(
+                text="Userbotni ulash",
+                callback_data="ub:open",
+                style="primary",
+                icon_custom_emoji_id="5433714150104671547",
+            ),
+            InlineKeyboardButton(
+                text="To'lov sozlamalari",
+                callback_data="pay_cfg:open",
+                style="primary",
+                icon_custom_emoji_id="5409048419211682843",
+            ),
+        )
     if is_own:
         kb.row(
             InlineKeyboardButton(
@@ -589,6 +693,80 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5972220186218995202",
             ),
         )
+    return kb.as_markup()
+
+
+def userbot_menu_kb(connected: bool) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    if connected:
+        kb.row(
+            InlineKeyboardButton(
+                text="Uzish",
+                callback_data="ub:disconnect",
+                style="danger",
+                icon_custom_emoji_id="5971958979192962630",
+            )
+        )
+    else:
+        kb.row(
+            InlineKeyboardButton(
+                text="Telegram hisobini ulash",
+                callback_data="ub:connect",
+                style="success",
+                icon_custom_emoji_id="5404637341769839442",
+            )
+        )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            style="primary",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
+    return kb.as_markup()
+
+
+def payment_settings_kb(topup_enabled: bool) -> InlineKeyboardMarkup:
+    kb = InlineKeyboardBuilder()
+    kb.row(
+        InlineKeyboardButton(
+            text="E'lon narxini o'zgartirish",
+            callback_data="pay_cfg:fee",
+            style="primary",
+            icon_custom_emoji_id="5409048419211682843",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Uzcard karta",
+            callback_data="pay_cfg:card:uzcard",
+            style="primary",
+            icon_custom_emoji_id="5434124787632877388",
+        ),
+        InlineKeyboardButton(
+            text="Humo karta",
+            callback_data="pay_cfg:card:humo",
+            style="primary",
+            icon_custom_emoji_id="5434124787632877388",
+        ),
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Hisob to'ldirishni o'chirish" if topup_enabled else "Hisob to'ldirishni yoqish",
+            callback_data=f"pay_cfg:toggle:{0 if topup_enabled else 1}",
+            style="danger" if topup_enabled else "success",
+            icon_custom_emoji_id="5971958979192962630" if topup_enabled else "5404637341769839442",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
+            text="Admin panel",
+            callback_data="adm:home",
+            style="primary",
+            icon_custom_emoji_id="5433866226306692071",
+        )
+    )
     return kb.as_markup()
 
 

@@ -4,7 +4,9 @@ import asyncio
 from datetime import datetime
 import html
 import math
+import os
 from pathlib import Path
+import re
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
@@ -40,20 +42,25 @@ from bot.keyboards import (
     deal_manage_kb,
     helper_admin_detail_kb,
     helper_admins_list_kb,
+    helper_zakaz_contact_kb,
     main_menu_kb,
     maintenance_menu_kb,
     maintenance_text_choice_kb,
     owner_list_nav_kb,
+    payment_settings_kb,
     user_account_photos_kb,
     user_detail_kb,
+    userbot_menu_kb,
     users_list_kb,
 )
 from bot.middlewares import DEFAULT_MAINTENANCE_TEXT, MAINTENANCE_IMAGE_PATH
+from bot.userbot import UserbotManager
 from bot.utils import (
     format_account_caption,
     format_price_uzs,
     format_user_link,
     is_any_admin,
+    is_helper_only,
     is_owner,
     is_super_admin,
     num_tg_emoji,
@@ -73,6 +80,13 @@ class AdminStates(StatesGroup):
     waiting_broadcast_buttons = State()
     waiting_user_dm = State()
     waiting_maintenance_text = State()
+    waiting_ub_api = State()
+    waiting_ub_phone = State()
+    waiting_ub_code = State()
+    waiting_ub_2fa = State()
+    waiting_listing_fee = State()
+    waiting_card_input = State()
+    waiting_topup_amount = State()
 
 
 @router.message(Command("admin"))
@@ -1017,11 +1031,12 @@ async def add_helper_admin_finish(
     try:
         e_party = tg_emoji("5972216342223264916", "🎉")
         e_shield = tg_emoji("5402372176017927517", "🛡")
+        topup_on = await db.is_topup_enabled()
         await bot.send_message(
             target_id,
             f"{e_party}\u00A0 Siz <b>Yordamchi Admin</b> etib tayinlandingiz!\n"
             f"Endi menyudan <b>«{e_shield}\u00A0 Admin panel»</b> bo'limiga kirishingiz mumkin.",
-            reply_markup=main_menu_kb(True),
+            reply_markup=main_menu_kb(True, is_helper=True, topup_enabled=topup_on),
         )
     except Exception:
         pass
@@ -1857,13 +1872,15 @@ async def _broadcast_maintenance_finished(
     e_done = tg_emoji("5971815857997750999", "✅")
     text = f"{e_done}\u00A0 <b>Texnik ish yakunlandi, endi bemalol botdan foydalanishingiz mumkin!</b>"
 
+    topup_on = await db.is_topup_enabled()
     for uid in user_ids:
         try:
             adm = uid in all_admin_ids
+            helper = adm and not is_super_admin(uid, config)
             await bot.send_message(
                 chat_id=uid,
                 text=text,
-                reply_markup=main_menu_kb(adm),
+                reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on),
             )
         except Exception:
             pass
@@ -2233,3 +2250,471 @@ async def view_manually_approved_account(
                 parse_mode="HTML",
                 reply_markup=back_kb,
             )
+
+
+# ==================== YORDAMCHI ADMIN: ZAKAZLAR & HISOB TO'LDIRISH ====================
+
+
+@router.message(F.text == "Zakazlar")
+async def helper_zakazlar_menu(
+    message: Message, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not await is_any_admin(user.id, config, db):
+        return
+
+    sell_reqs = await db.list_admin_sell_requests(user.id)
+    deals = await db.list_admin_active_deals(user.id)
+
+    if not sell_reqs and not deals:
+        await message.answer("📭 Hozircha sizga kelgan zakazlar va sotuv so'rovlari yo'q.")
+        return
+
+    e_new = tg_emoji("5433780275421161370", "📩")
+    e_user = tg_emoji("5972291697424473566", "👤")
+    for req in sell_reqs:
+        uname = (
+            f"@{html.escape(req['username'])}"
+            if req.get("username")
+            else format_user_link(req["user_id"], req)
+        )
+        await message.answer(
+            f"{e_new}\u00A0 <b>Sotuv so'rovi #{req['id']}</b>\n\n"
+            f"{e_user}\u00A0 <b>Foydalanuvchi:</b> {uname}\n"
+            f"🕒 <b>Vaqt:</b> <code>{req['created_at']}</code>\n\n"
+            f"💬 <b>Xabar:</b>\n{html.escape(req['message_text'])}",
+            reply_markup=helper_zakaz_contact_kb(
+                req["user_id"], req.get("username"), req["id"]
+            ),
+        )
+
+    if deals:
+        e_deal = tg_emoji("5983591923883972553", "💼")
+        for d in deals:
+            await message.answer(
+                f"{e_deal}\u00A0 <b>Faol bitim #{d['id']}</b> — "
+                f"Akk #{d['account_id']} ({format_price_uzs(d['price_usd'])} | {d['level']} LVL)",
+                reply_markup=deal_manage_kb(d["id"]),
+            )
+
+
+@router.callback_query(F.data.startswith("sr_close:"))
+async def close_sell_request_cb(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not await is_any_admin(callback.from_user.id, config, db):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    req_id = int(callback.data.split(":")[1])
+    await db.close_sell_request(req_id, callback.from_user.id)
+    if callback.message:
+        try:
+            await callback.message.delete()
+        except TelegramBadRequest:
+            pass
+    await callback.answer("So'rov yopildi ✅")
+
+
+@router.message(F.text == "Hisob to'ldirish")
+async def helper_topup_start(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not await is_helper_only(user.id, config, db):
+        return
+    if not await db.is_topup_enabled():
+        await message.answer("⚠️ Hisob to'ldirish funksiyasi hozircha o'chirilgan.")
+        return
+
+    cards = await db.get_payment_cards()
+    if not cards:
+        await message.answer("⚠️ Hozircha to'lov kartalari kiritilmagan. Super Adminga murojaat qiling.")
+        return
+
+    bal = await db.get_helper_balance(user.id)
+    fee = await db.get_listing_fee_uzs()
+    await state.set_state(AdminStates.waiting_topup_amount)
+    e_usd = tg_emoji("5409048419211682843", "💳")
+    await message.answer(
+        f"{e_usd}\u00A0 <b>Hisob to'ldirish</b>\n\n"
+        f"• Joriy balansingiz: <b>{format_price_uzs(bal)}</b>\n"
+        f"• 1 ta e'lon joylash narxi: <b>{format_price_uzs(fee)}</b>\n\n"
+        "Hisobingizga qancha summa (UZS da) tashlamoqchisiz?\n"
+        "Masalan: <code>10000</code> yoki <code>50000</code>",
+        reply_markup=cancel_kb(),
+    )
+
+
+@router.message(AdminStates.waiting_topup_amount)
+async def helper_topup_amount(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not await is_helper_only(user.id, config, db):
+        return
+    raw = re.sub(r"[^\d]", "", message.text or "")
+    if not raw.isdigit() or int(raw) < 1000 or int(raw) > 50_000_000:
+        await message.answer("Iltimos, to'g'ri summa kiriting (kamida <code>1000</code> UZS).")
+        return
+
+    base_amount = int(raw)
+    await state.clear()
+    cards = await db.get_payment_cards()
+    topup_on = await db.is_topup_enabled()
+    menu = main_menu_kb(True, is_helper=True, topup_enabled=topup_on)
+    if not cards or not topup_on:
+        await message.answer("To'lov tizimi hozircha faol emas.", reply_markup=menu)
+        return
+
+    _, exact_amount = await db.create_topup_request(user.id, base_amount)
+    card_lines: list[str] = []
+    if "uzcard" in cards:
+        num, hold = cards["uzcard"]
+        h_txt = f" ({html.escape(hold)})" if hold else ""
+        card_lines.append(f"💳 <b>Uzcard:</b> <code>{html.escape(num)}</code>{h_txt}")
+    if "humo" in cards:
+        num, hold = cards["humo"]
+        h_txt = f" ({html.escape(hold)})" if hold else ""
+        card_lines.append(f"💳 <b>Humo:</b> <code>{html.escape(num)}</code>{h_txt}")
+
+    e_usd = tg_emoji("5409048419211682843", "💰")
+    await message.answer(
+        f"{e_usd}\u00A0 <b>Avto to'lov ma'lumotlari</b>\n\n"
+        + "\n".join(card_lines)
+        + f"\n\n📌 <b>O'tkazish summasi (ANIQ):</b> <code>{exact_amount}</code> UZS "
+        f"(<b>{format_price_uzs(exact_amount)}</b>)\n\n"
+        "⚠️ <i>Iltimos, aynan shu summani o'tkazing! To'lov tushishi bilan hisobingiz avtomatik to'ldiriladi (30 daqiqa amal qiladi).</i>",
+        reply_markup=menu,
+    )
+
+
+# ==================== SUPER ADMIN: USERBOTNI ULASH & TO'LOV SOZLAMALARI ====================
+
+
+async def _render_userbot_menu(
+    target: CallbackQuery | Message, userbot: UserbotManager
+) -> None:
+    status = await userbot.get_status()
+    e_ub = tg_emoji("5433714150104671547", "🤖")
+    if status:
+        uname = f"@{html.escape(status['username'])}" if status.get("username") else "yo'q"
+        phone = html.escape(status.get("phone") or "yashirin")
+        text = (
+            f"{e_ub}\u00A0 <b>Userbot holati:</b> ✅ Ulangan\n\n"
+            f"• <b>Ism:</b> {html.escape(status.get('first_name') or '')}\n"
+            f"• <b>Username:</b> {uname}\n"
+            f"• <b>Telefon:</b> <code>+{phone}</code>\n"
+            f"• <b>ID:</b> <code>{status['id']}</code>\n\n"
+            "<i>@CardXabarBot va @HUMOcardbot xabarlari avtomatik kuzatilmoqda.</i>"
+        )
+    else:
+        text = (
+            f"{e_ub}\u00A0 <b>Userbot holati:</b> ❌ Ulanmagan\n\n"
+            "Avto to'lov ishlashi uchun @CardXabarBot va @HUMOcardbot ulangan Telegram hisobingizni ulang."
+        )
+    kb = userbot_menu_kb(bool(status))
+    if isinstance(target, CallbackQuery) and target.message:
+        try:
+            await target.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await target.message.answer(text, reply_markup=kb)
+    elif isinstance(target, Message):
+        await target.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "ub:open")
+async def open_userbot_menu(
+    callback: CallbackQuery, config: Config, userbot: UserbotManager
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+    await _render_userbot_menu(callback, userbot)
+    await callback.answer()
+
+
+@router.callback_query(F.data == "ub:disconnect")
+async def disconnect_userbot_cb(
+    callback: CallbackQuery, config: Config, userbot: UserbotManager
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await userbot.disconnect_account()
+    await _render_userbot_menu(callback, userbot)
+    await callback.answer("Userbot uzildi ✅")
+
+
+@router.callback_query(F.data == "ub:connect")
+async def connect_userbot_start(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+
+    api_id = (await db.get_setting("userbot_api_id", "")) or os.getenv("TG_API_ID", "").strip()
+    api_hash = (await db.get_setting("userbot_api_hash", "")) or os.getenv("TG_API_HASH", "").strip()
+    if api_id.isdigit() and api_hash:
+        await state.set_state(AdminStates.waiting_ub_phone)
+        await state.update_data(ub_api_id=int(api_id), ub_api_hash=api_hash)
+        if callback.message:
+            await callback.message.answer(
+                "📱 <b>Telegram hisobingizning telefon raqamini yuboring:</b>\n"
+                "Masalan: <code>+998901234567</code>",
+                reply_markup=cancel_kb(),
+            )
+    else:
+        await state.set_state(AdminStates.waiting_ub_api)
+        if callback.message:
+            await callback.message.answer(
+                "🔑 <b>my.telegram.org saytidan olingan API_ID va API_HASH ni yuboring:</b>\n"
+                "Format: <code>12345678 abcdef1234567890abcdef1234567890</code>",
+                reply_markup=cancel_kb(),
+            )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_ub_api)
+async def connect_userbot_api(
+    message: Message, state: FSMContext, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    parts = (message.text or "").strip().split()
+    if len(parts) != 2 or not parts[0].isdigit() or len(parts[1]) < 16:
+        await message.answer(
+            "❌ Noto'g'ri format. Namuna:\n<code>12345678 abcdef1234567890abcdef1234567890</code>"
+        )
+        return
+    await state.update_data(ub_api_id=int(parts[0]), ub_api_hash=parts[1])
+    await state.set_state(AdminStates.waiting_ub_phone)
+    await message.answer(
+        "📱 <b>Endi Telegram hisobingiz telefon raqamini yuboring:</b>\n"
+        "Masalan: <code>+998901234567</code>",
+        reply_markup=cancel_kb(),
+    )
+
+
+@router.message(AdminStates.waiting_ub_phone)
+async def connect_userbot_phone(
+    message: Message, state: FSMContext, config: Config, userbot: UserbotManager
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    phone = re.sub(r"[^\d+]", "", message.text or "")
+    if len(phone) < 9:
+        await message.answer("To'g'ri telefon raqam kiriting (masalan: <code>+998901234567</code>).")
+        return
+    if not phone.startswith("+"):
+        phone = "+" + phone
+    data = await state.get_data()
+    try:
+        await userbot.begin_login(
+            int(data["ub_api_id"]), str(data["ub_api_hash"]), phone
+        )
+    except Exception as exc:
+        await message.answer(f"❌ Kod yuborishda xatolik: <code>{html.escape(str(exc))}</code>")
+        return
+
+    await state.set_state(AdminStates.waiting_ub_code)
+    await message.answer(
+        "📩 <b>Telegramga kelgan tasdiqlash kodini kiriting</b>\n"
+        "<i>(Masalan: <code>1 2 3 4 5</code> ko'rinishida bo'sh joy bilan yozing):</i>",
+        reply_markup=cancel_kb(),
+    )
+
+
+@router.message(AdminStates.waiting_ub_code)
+async def connect_userbot_code(
+    message: Message, state: FSMContext, db: Database, config: Config, userbot: UserbotManager
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    try:
+        res = await userbot.verify_code(message.text or "")
+    except Exception as exc:
+        await message.answer(f"❌ Kod noto'g'ri yoki xatolik: <code>{html.escape(str(exc))}</code>")
+        return
+
+    if res == "2fa":
+        await state.set_state(AdminStates.waiting_ub_2fa)
+        await message.answer("🔐 <b>2-bosqichli parol (2FA) ni kiriting:</b>", reply_markup=cancel_kb())
+        return
+
+    await state.clear()
+    await message.answer("✅ <b>Userbot muvaffaqiyatli ulandi!</b>", reply_markup=main_menu_kb(True))
+    await _render_userbot_menu(message, userbot)
+
+
+@router.message(AdminStates.waiting_ub_2fa)
+async def connect_userbot_2fa(
+    message: Message, state: FSMContext, config: Config, userbot: UserbotManager
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    try:
+        await userbot.verify_password((message.text or "").strip())
+    except Exception as exc:
+        await message.answer(f"❌ Parol noto'g'ri: <code>{html.escape(str(exc))}</code>")
+        return
+
+    await state.clear()
+    await message.answer("✅ <b>Userbot muvaffaqiyatli ulandi!</b>", reply_markup=main_menu_kb(True))
+    await _render_userbot_menu(message, userbot)
+
+
+async def _render_payment_settings(
+    target: CallbackQuery | Message, db: Database
+) -> None:
+    fee = await db.get_listing_fee_uzs()
+    topup_on = await db.is_topup_enabled()
+    cards = await db.get_payment_cards()
+    uz_txt = (
+        f"<code>{html.escape(cards['uzcard'][0])}</code> ({html.escape(cards['uzcard'][1])})"
+        if "uzcard" in cards
+        else "<i>kiritilmagan</i>"
+    )
+    hm_txt = (
+        f"<code>{html.escape(cards['humo'][0])}</code> ({html.escape(cards['humo'][1])})"
+        if "humo" in cards
+        else "<i>kiritilmagan</i>"
+    )
+    e_usd = tg_emoji("5409048419211682843", "💳")
+    text = (
+        f"{e_usd}\u00A0 <b>To'lov va balans sozlamalari</b>\n\n"
+        f"• <b>E'lon joylash narxi (adminlar uchun):</b> {format_price_uzs(fee)}\n"
+        f"• <b>Hisob to'ldirish tugmasi:</b> {'✅ Yoqilgan' if topup_on else '❌ O‘chirilgan'}\n"
+        f"• <b>Uzcard:</b> {uz_txt}\n"
+        f"• <b>Humo:</b> {hm_txt}"
+    )
+    kb = payment_settings_kb(topup_on)
+    if isinstance(target, CallbackQuery) and target.message:
+        try:
+            await target.message.edit_text(text, reply_markup=kb)
+        except TelegramBadRequest:
+            await target.message.answer(text, reply_markup=kb)
+    elif isinstance(target, Message):
+        await target.answer(text, reply_markup=kb)
+
+
+@router.callback_query(F.data == "pay_cfg:open")
+async def open_payment_settings(
+    callback: CallbackQuery, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin ko'ra oladi!", show_alert=True)
+        return
+    await _render_payment_settings(callback, db)
+    await callback.answer()
+
+
+@router.callback_query(F.data.startswith("pay_cfg:toggle:"))
+async def toggle_topup_setting(
+    callback: CallbackQuery, db: Database, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    enabled = callback.data.split(":")[2] == "1"
+    await db.set_topup_enabled(enabled)
+    await _render_payment_settings(callback, db)
+    await callback.answer(
+        "Hisob to'ldirish yoqildi ✅" if enabled else "Hisob to'ldirish o'chirildi ❌"
+    )
+    helpers = await db.list_active_helper_admins()
+    menu = main_menu_kb(True, is_helper=True, topup_enabled=enabled)
+    for h in helpers:
+        try:
+            await bot.send_message(
+                chat_id=h["user_id"],
+                text=(
+                    "💳 Hisob to'ldirish tugmasi yoqildi."
+                    if enabled
+                    else "⚠️ Hisob to'ldirish tugmasi vaqtincha o'chirildi."
+                ),
+                reply_markup=menu,
+            )
+        except Exception:
+            pass
+
+
+@router.callback_query(F.data == "pay_cfg:fee")
+async def change_listing_fee_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_listing_fee)
+    if callback.message:
+        await callback.message.answer(
+            "💵 <b>Yordamchi adminlar uchun e'lon joylash narxini UZS da kiriting</b> (masalan: <code>2000</code>, bepul uchun <code>0</code>):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_listing_fee)
+async def change_listing_fee_finish(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    raw = re.sub(r"[^\d]", "", message.text or "")
+    if not raw.isdigit() or int(raw) > 10_000_000:
+        await message.answer("To'g'ri summa kiriting (masalan: <code>2000</code>).")
+        return
+    await state.clear()
+    await db.set_listing_fee_uzs(int(raw))
+    await message.answer(
+        f"✅ E'lon joylash narxi <b>{format_price_uzs(int(raw))}</b> ga o'zgartirildi!",
+        reply_markup=main_menu_kb(True),
+    )
+    await _render_payment_settings(message, db)
+
+
+@router.callback_query(F.data.startswith("pay_cfg:card:"))
+async def change_payment_card_start(
+    callback: CallbackQuery, state: FSMContext, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    ctype = callback.data.split(":")[2]
+    await state.set_state(AdminStates.waiting_card_input)
+    await state.update_data(card_type=ctype)
+    label = "Uzcard" if ctype == "uzcard" else "Humo"
+    if callback.message:
+        await callback.message.answer(
+            f"💳 <b>{label} karta raqami va egasini kiriting:</b>\n"
+            "Namuna: <code>8600 1234 5678 9012 | Alisher Valiyev</code>\n"
+            "<i>(O'chirish uchun <code>-</code> yuboring)</i>",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_card_input)
+async def change_payment_card_finish(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    data = await state.get_data()
+    ctype = str(data.get("card_type", "uzcard"))
+    await state.clear()
+    raw = (message.text or "").strip()
+    if raw == "-":
+        await db.set_payment_card(ctype, "", "")
+        await message.answer("✅ Karta o'chirildi.", reply_markup=main_menu_kb(True))
+        await _render_payment_settings(message, db)
+        return
+
+    if "|" in raw:
+        num, holder = raw.split("|", 1)
+    else:
+        num, holder = raw, ""
+    await db.set_payment_card(ctype, num.strip()[:30], holder.strip()[:60])
+    await message.answer("✅ Karta saqlandi!", reply_markup=main_menu_kb(True))
+    await _render_payment_settings(message, db)

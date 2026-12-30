@@ -190,6 +190,12 @@ async def is_any_admin(user_id: int, config: Config, db: Database) -> bool:
     return await db.is_helper_admin(user_id)
 
 
+async def is_helper_only(user_id: int, config: Config, db: Database) -> bool:
+    if is_super_admin(user_id, config):
+        return False
+    return await db.is_helper_admin(user_id)
+
+
 async def get_unsubscribed_channels(bot: Any, user_id: int, db: Database) -> list[dict[str, Any]]:
     channels = await db.list_channels()
     unsub: list[dict[str, Any]] = []

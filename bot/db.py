@@ -58,7 +58,37 @@ class Database:
                 CREATE TABLE IF NOT EXISTS admins (
                     user_id INTEGER PRIMARY KEY,
                     added_by INTEGER NOT NULL,
+                    balance_uzs INTEGER NOT NULL DEFAULT 0,
                     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                """
+            )
+            cur_adm = await db.execute("PRAGMA table_info(admins)")
+            adm_cols = {r[1] for r in await cur_adm.fetchall()}
+            if "balance_uzs" not in adm_cols:
+                await db.execute("ALTER TABLE admins ADD COLUMN balance_uzs INTEGER NOT NULL DEFAULT 0")
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS sell_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    admin_id INTEGER NOT NULL,
+                    message_text TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'open',
+                    created_at TEXT NOT NULL DEFAULT (datetime('now', '+5 hours'))
+                );
+                """
+            )
+            await db.execute(
+                """
+                CREATE TABLE IF NOT EXISTS topup_requests (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    admin_id INTEGER NOT NULL,
+                    amount_uzs INTEGER NOT NULL,
+                    exact_amount_uzs INTEGER NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    created_at TEXT NOT NULL DEFAULT (datetime('now', '+5 hours')),
+                    completed_at TEXT
                 );
                 """
             )
@@ -270,7 +300,7 @@ class Database:
             db.row_factory = aiosqlite.Row
             cur = await db.execute(
                 """
-                SELECT a.user_id, a.created_at, a.added_by, u.username, u.full_name,
+                SELECT a.user_id, a.created_at, a.added_by, a.balance_uzs, u.username, u.full_name,
                        COALESCE(u.is_banned, 0) AS is_banned,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'completed') AS closed_cnt,
                        (SELECT COUNT(*) FROM deals d WHERE d.admin_id = a.user_id AND d.status = 'in_progress') AS active_cnt,
@@ -283,6 +313,186 @@ class Database:
             )
             row = await cur.fetchone()
             return dict(row) if row else None
+
+    async def list_active_helper_admins(self) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT a.user_id, a.balance_uzs, u.username, u.full_name
+                FROM admins a
+                LEFT JOIN users u ON u.user_id = a.user_id
+                WHERE COALESCE(u.is_banned, 0) = 0
+                ORDER BY a.created_at ASC
+                """
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def get_helper_balance(self, user_id: int) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT balance_uzs FROM admins WHERE user_id = ?",
+                (user_id,),
+            )
+            row = await cur.fetchone()
+            return int(row[0]) if row else 0
+
+    async def adjust_helper_balance(self, user_id: int, delta_uzs: int) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            await db.execute(
+                "UPDATE admins SET balance_uzs = MAX(0, balance_uzs + ?) WHERE user_id = ?",
+                (delta_uzs, user_id),
+            )
+            cur = await db.execute(
+                "SELECT balance_uzs FROM admins WHERE user_id = ?",
+                (user_id,),
+            )
+            row = await cur.fetchone()
+            await db.commit()
+            return int(row[0]) if row else 0
+
+    async def get_listing_fee_uzs(self) -> int:
+        raw = await self.get_setting("listing_fee_uzs", "2000")
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            return 2000
+
+    async def set_listing_fee_uzs(self, fee: int) -> None:
+        await self.set_setting("listing_fee_uzs", str(max(0, fee)))
+
+    async def is_topup_enabled(self) -> bool:
+        return (await self.get_setting("topup_enabled", "1")) == "1"
+
+    async def set_topup_enabled(self, enabled: bool) -> None:
+        await self.set_setting("topup_enabled", "1" if enabled else "0")
+
+    async def get_payment_cards(self) -> dict[str, tuple[str, str]]:
+        uz_num = await self.get_setting("uzcard_number", "")
+        uz_hold = await self.get_setting("uzcard_holder", "")
+        hm_num = await self.get_setting("humo_number", "")
+        hm_hold = await self.get_setting("humo_holder", "")
+        cards: dict[str, tuple[str, str]] = {}
+        if uz_num:
+            cards["uzcard"] = (uz_num, uz_hold)
+        if hm_num:
+            cards["humo"] = (hm_num, hm_hold)
+        return cards
+
+    async def set_payment_card(self, card_type: str, number: str, holder: str = "") -> None:
+        key_prefix = "uzcard" if card_type == "uzcard" else "humo"
+        await self.set_setting(f"{key_prefix}_number", number.strip())
+        await self.set_setting(f"{key_prefix}_holder", holder.strip())
+
+    async def create_topup_request(self, admin_id: int, base_amount: int) -> tuple[int, int]:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                SELECT exact_amount_uzs FROM topup_requests
+                WHERE status = 'pending'
+                  AND created_at >= datetime('now', '+5 hours', '-30 minutes')
+                """
+            )
+            used = {int(r[0]) for r in await cur.fetchall()}
+            exact = base_amount
+            for offset in range(1, 100):
+                cand = base_amount + offset
+                if cand not in used:
+                    exact = cand
+                    break
+            ins = await db.execute(
+                """
+                INSERT INTO topup_requests (admin_id, amount_uzs, exact_amount_uzs, status)
+                VALUES (?, ?, ?, 'pending')
+                """,
+                (admin_id, base_amount, exact),
+            )
+            await db.commit()
+            return int(ins.lastrowid), exact
+
+    async def complete_topup_by_exact_amount(self, amount_uzs: int) -> dict[str, Any] | None:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT id, admin_id, exact_amount_uzs
+                FROM topup_requests
+                WHERE status = 'pending'
+                  AND exact_amount_uzs = ?
+                  AND created_at >= datetime('now', '+5 hours', '-30 minutes')
+                ORDER BY id DESC
+                LIMIT 1
+                """,
+                (amount_uzs,),
+            )
+            row = await cur.fetchone()
+            if not row:
+                return None
+            req_id = int(row["id"])
+            admin_id = int(row["admin_id"])
+            await db.execute(
+                """
+                UPDATE topup_requests
+                SET status = 'completed', completed_at = datetime('now', '+5 hours')
+                WHERE id = ?
+                """,
+                (req_id,),
+            )
+            await db.execute(
+                "UPDATE admins SET balance_uzs = balance_uzs + ? WHERE user_id = ?",
+                (amount_uzs, admin_id),
+            )
+            bal_cur = await db.execute(
+                "SELECT balance_uzs FROM admins WHERE user_id = ?",
+                (admin_id,),
+            )
+            bal_row = await bal_cur.fetchone()
+            await db.commit()
+            return {
+                "id": req_id,
+                "admin_id": admin_id,
+                "exact_amount_uzs": amount_uzs,
+                "new_balance": int(bal_row[0]) if bal_row else amount_uzs,
+            }
+
+    async def create_sell_request(
+        self, user_id: int, admin_id: int, message_text: str
+    ) -> int:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                """
+                INSERT INTO sell_requests (user_id, admin_id, message_text)
+                VALUES (?, ?, ?)
+                """,
+                (user_id, admin_id, message_text),
+            )
+            await db.commit()
+            return int(cur.lastrowid)
+
+    async def list_admin_sell_requests(self, admin_id: int) -> list[dict[str, Any]]:
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                """
+                SELECT s.*, u.username, u.full_name
+                FROM sell_requests s
+                LEFT JOIN users u ON u.user_id = s.user_id
+                WHERE s.admin_id = ? AND s.status = 'open'
+                ORDER BY s.id DESC
+                LIMIT 20
+                """,
+                (admin_id,),
+            )
+            return [dict(r) for r in await cur.fetchall()]
+
+    async def close_sell_request(self, req_id: int, admin_id: int) -> bool:
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "UPDATE sell_requests SET status = 'closed' WHERE id = ? AND admin_id = ?",
+                (req_id, admin_id),
+            )
+            await db.commit()
+            return cur.rowcount > 0
 
     async def list_manually_approved_accounts(
         self, offset: int = 0, limit: int = 10

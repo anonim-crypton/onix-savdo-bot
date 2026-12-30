@@ -11,6 +11,7 @@ from bot.config import load_config
 from bot.db import Database
 from bot.handlers import admin, buyer, common, seller, support
 from bot.middlewares import ForceSubMiddleware, MaintenanceMiddleware
+from bot.userbot import UserbotManager
 
 
 async def main() -> None:
@@ -42,14 +43,18 @@ async def main() -> None:
     dp.include_router(admin.router)
     dp.include_router(support.router)
 
+    userbot = UserbotManager(db=db, bot=bot)
+    await userbot.start_from_db()
+
     backup_task = asyncio.create_task(
         backup_loop(config.db_path, config.backup_dir, interval_seconds=3600)
     )
     try:
         await bot.delete_webhook(drop_pending_updates=True)
         logging.info("Bot ishga tushdi...")
-        await dp.start_polling(bot, db=db, config=config)
+        await dp.start_polling(bot, db=db, config=config, userbot=userbot)
     finally:
+        await userbot.stop_listener()
         backup_task.cancel()
         try:
             await backup_task

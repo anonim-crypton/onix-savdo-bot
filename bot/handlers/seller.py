@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 import html
 import re
 from aiogram import Bot, F, Router
@@ -13,8 +14,10 @@ from bot.config import Config
 from bot.db import Database
 from bot.keyboards import (
     cancel_kb,
+    choose_helper_admin_kb,
     edit_account_fields_kb,
     edit_photos_kb,
+    helper_zakaz_contact_kb,
     main_menu_kb,
     moderation_kb,
     my_listings_kb,
@@ -24,7 +27,9 @@ from bot.keyboards import (
 from bot.utils import (
     format_account_caption,
     format_price_uzs,
+    format_user_link,
     is_any_admin,
+    is_helper_only,
     num_tg_emoji,
     sanitize_public_text,
     tg_emoji,
@@ -56,6 +61,7 @@ class SellStates(StatesGroup):
     waiting_owner_username = State()
     editing_field = State()
     editing_add_photos = State()
+    waiting_sell_request_msg = State()
 
 
 _RP_SECTION_DEFS = [
@@ -95,7 +101,7 @@ def _build_rp_info(sections_map: dict[str, list[str]]) -> str:
     return ("\n───────────────\n".join(sections) if sections else "• Oddiy akkaunt")[:1500]
 
 
-@router.message(F.text.in_({"Akkaunt sotish", "💰 Akkaunt sotish"}))
+@router.message(F.text.in_({"Akkaunt sotish", "💰 Akkaunt sotish", "E'lon joylash"}))
 async def start_sell(message: Message, state: FSMContext, db: Database, config: Config) -> None:
     user = message.from_user
     if not user:
@@ -107,8 +113,36 @@ async def start_sell(message: Message, state: FSMContext, db: Database, config: 
         await message.answer(f"{e_ban}\u00A0 Siz bloklangansiz.")
         return
 
+    adm = await is_any_admin(user.id, config, db)
+    if not adm:
+        admins = await db.list_active_helper_admins()
+        if not admins:
+            await message.answer("Hozircha faol yordamchi adminlar yo'q. Keyinroq urinib ko'ring.")
+            return
+        e_user = tg_emoji("5972291697424473566", "👨‍💼")
+        await message.answer(
+            f"{e_user}\u00A0 <b>Qaysi admin bilan akkaunt sotmoqchisiz?</b>\n\n"
+            "Quyidagi adminlardan birini tanlang:",
+            reply_markup=choose_helper_admin_kb(admins),
+        )
+        return
+
+    helper = await is_helper_only(user.id, config, db)
+    if helper:
+        fee = await db.get_listing_fee_uzs()
+        bal = await db.get_helper_balance(user.id)
+        if fee > 0 and bal < fee:
+            e_warn = tg_emoji("5211198457208926225", "⚠️")
+            await message.answer(
+                f"{e_warn}\u00A0 <b>Hisobingizda mablag' yetarli emas!</b>\n\n"
+                f"• E'lon joylash narxi: <b>{format_price_uzs(fee)}</b>\n"
+                f"• Sizning balansingiz: <b>{format_price_uzs(bal)}</b>\n\n"
+                "Iltimos, avval <b>«Hisob to'ldirish»</b> tugmasi orqali hisobingizni to'ldiring."
+            )
+            return
+
     active_cnt = await db.count_seller_active_accounts(user.id)
-    if active_cnt >= MAX_ACTIVE_ACCOUNTS_PER_SELLER:
+    if active_cnt >= MAX_ACTIVE_ACCOUNTS_PER_SELLER and not adm:
         e_warn = tg_emoji("5211198457208926225", "⚠️")
         await message.answer(
             f"{e_warn}\u00A0 Siz maksimal <b>{MAX_ACTIVE_ACCOUNTS_PER_SELLER} ta</b> faol e'lon joylashingiz mumkin.\n"
@@ -127,6 +161,82 @@ async def start_sell(message: Message, state: FSMContext, db: Database, config: 
         "Galereyadan birdaniga <b>10 tagacha rasmni belgilab (albom qilib)</b> yuboring yoki bitta-bitta tashlang, tugagach <b>«Rasmlar tugadi»</b> tugmasini bosing.",
         reply_markup=photos_upload_kb(0),
     )
+
+
+@router.callback_query(F.data.startswith("sell_adm:"))
+async def user_chose_helper_admin(
+    callback: CallbackQuery, state: FSMContext, db: Database
+) -> None:
+    admin_id = int(callback.data.split(":")[1])
+    adm_row = await db.get_helper_admin_details(admin_id)
+    if not adm_row or adm_row.get("is_banned"):
+        await callback.answer("Bu admin hozir faol emas.", show_alert=True)
+        return
+    await state.set_state(SellStates.waiting_sell_request_msg)
+    await state.update_data(chosen_admin_id=admin_id)
+    adm_name = (
+        f"@{html.escape(adm_row['username'])}"
+        if adm_row.get("username")
+        else html.escape(adm_row.get("full_name") or str(admin_id))
+    )
+    e_msg = tg_emoji("5402612462258268459", "✉️")
+    if callback.message:
+        await callback.message.answer(
+            f"{e_msg}\u00A0 <b>Tanlangan admin:</b> {adm_name}\n\n"
+            "Adminga yubormoqchi bo'lgan xabaringizni yozing "
+            "(masalan: <i>Men siz bilan akkaunt sotmoqchiman, narxi ...</i>):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(SellStates.waiting_sell_request_msg)
+async def user_send_sell_request_msg(
+    message: Message, state: FSMContext, bot: Bot, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user:
+        return
+    txt = (message.text or "").strip()
+    if len(txt) < 3:
+        await message.answer("Iltimos, qisqacha xabar yozing.")
+        return
+
+    data = await state.get_data()
+    admin_id = int(data.get("chosen_admin_id", 0))
+    await state.clear()
+    if not admin_id:
+        return
+
+    req_id = await db.create_sell_request(user.id, admin_id, txt[:1000])
+    uz_time = (datetime.now(timezone.utc) + timedelta(hours=5)).strftime("%Y-%m-%d %H:%M")
+
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    adm = await is_any_admin(user.id, config, db)
+    helper = await is_helper_only(user.id, config, db)
+    topup_on = await db.is_topup_enabled() if helper else True
+    await message.answer(
+        f"{e_ok}\u00A0 <b>Xabaringiz tanlangan adminga yuborildi!</b>\n"
+        "Admin tez orada siz bilan bog'lanadi.",
+        reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on),
+    )
+
+    e_new = tg_emoji("5433780275421161370", "📩")
+    e_user = tg_emoji("5972291697424473566", "👤")
+    uname = f"@{html.escape(user.username)}" if user.username else format_user_link(user.id, None)
+    try:
+        await bot.send_message(
+            chat_id=admin_id,
+            text=(
+                f"{e_new}\u00A0 <b>Yangi sotuv so'rovi #{req_id}</b>\n\n"
+                f"{e_user}\u00A0 <b>Foydalanuvchi:</b> {uname}\n"
+                f"🕒 <b>Vaqt:</b> <code>{uz_time}</code>\n\n"
+                f"💬 <b>Xabar:</b>\n{html.escape(txt[:1000])}"
+            ),
+            reply_markup=helper_zakaz_contact_kb(user.id, user.username, req_id),
+        )
+    except Exception:
+        pass
 
 
 @router.message(SellStates.waiting_photos, F.photo)
@@ -433,6 +543,24 @@ async def process_description(
 
     data = await state.get_data()
     photos: list[str] = data["photos"]
+    helper = await is_helper_only(user.id, config, db)
+    fee_note = ""
+    if helper:
+        fee = await db.get_listing_fee_uzs()
+        bal = await db.get_helper_balance(user.id)
+        if fee > 0 and bal < fee:
+            await state.clear()
+            topup_on = await db.is_topup_enabled()
+            await message.answer(
+                f"⚠️ <b>Hisobingizda mablag' yetarli emas!</b>\n"
+                f"Kerak: <b>{format_price_uzs(fee)}</b>, Balans: <b>{format_price_uzs(bal)}</b>",
+                reply_markup=main_menu_kb(True, is_helper=True, topup_enabled=topup_on),
+            )
+            return
+        if fee > 0:
+            new_bal = await db.adjust_helper_balance(user.id, -fee)
+            fee_note = f"\n💳 E'lon to'lovi yechildi: <b>{format_price_uzs(fee)}</b> (Qoldiq: <b>{format_price_uzs(new_bal)}</b>)"
+
     mode = await db.get_approval_mode()
     acc_status = "approved" if mode == "auto" else "pending"
 
@@ -452,18 +580,20 @@ async def process_description(
     await state.clear()
 
     adm = await is_any_admin(user.id, config, db)
+    topup_on = await db.is_topup_enabled() if helper else True
+    menu = main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on)
     e_ok = tg_emoji("5971815857997750999", "✅")
     if mode == "auto":
         await message.answer(
-            f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>",
-            reply_markup=main_menu_kb(adm),
+            f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>{fee_note}",
+            reply_markup=menu,
         )
         return
 
     await message.answer(
         f"⏳\u00A0 <b>E'loningiz #{account_id} adminga tekshiruvga yuborildi!</b>\n"
-        "Admin tasdiqlaganidan so'ng katalogga chiqadi.",
-        reply_markup=main_menu_kb(adm),
+        f"Admin tasdiqlaganidan so'ng katalogga chiqadi.{fee_note}",
+        reply_markup=menu,
     )
 
     acc = await db.get_account(account_id)
@@ -530,7 +660,7 @@ def _build_my_listings_text(accounts: list[dict]) -> str:
     return "\n".join(lines)
 
 
-@router.message(F.text.in_({"Mening e'lonlarim", "📦 Mening e'lonlarim"}))
+@router.message(F.text.in_({"Mening e'lonlarim", "📦 Mening e'lonlarim", "Joylangan e'lonlarim"}))
 async def my_listings(message: Message, db: Database) -> None:
     user = message.from_user
     if not user:
