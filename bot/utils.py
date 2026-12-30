@@ -122,6 +122,18 @@ def format_account_caption(
         else f"{e_title}\u00A0 <b>PUBG Akkaunt #{acc['id']}</b>"
     )
 
+    if acc.get("rp_info") == "__RAW__":
+        raw_lines = [
+            *([banner_top_emojis, ""] if not for_moderation else []),
+            header,
+            "",
+            desc,
+        ]
+        if not for_moderation:
+            e_safe = tg_emoji("5271586238556574482", "🛡")
+            raw_lines.extend(["", f"{e_safe}\u00A0 <i>Sifatli va xavfsiz smena qilib beramiz.</i>"])
+        return "\n".join(raw_lines)
+
     col_lvl = acc.get("collection_lvl", 0) or 0
     prok_cnt = acc.get("prokachka_cnt", 0) or 0
 

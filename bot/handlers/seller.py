@@ -62,6 +62,7 @@ class SellStates(StatesGroup):
     editing_field = State()
     editing_add_photos = State()
     waiting_sell_request_msg = State()
+    waiting_full_info = State()
 
 
 _RP_SECTION_DEFS = [
@@ -308,12 +309,128 @@ async def finish_photos(message: Message, state: FSMContext) -> None:
         await message.answer("Kamida 1 ta rasm yuboring!")
         return
 
-    await state.set_state(SellStates.waiting_price)
-    e_price = tg_emoji("5409048419211682843", "💵")
+    await state.set_state(SellStates.waiting_full_info)
+    e_desc = tg_emoji("5438598588777130209", "📝")
     await message.answer(
-        f"{e_price} <b>2-qadam: Akkaunt narxini UZS so'mda kiriting (faqat raqam).</b>\nMasalan: <code>250000</code>",
+        f"{e_desc}\u00A0 <b>2-qadam: Akkauntning to'liq ma'lumotlarini yozib yuboring.</b>\n\n"
+        "<i>(LVL, RP, skinlar, narxi, ulangan tarmoqlar va boshqa barcha ma'lumotlarni bitta xabarda yozing):</i>",
         reply_markup=cancel_kb(),
     )
+
+
+@router.message(SellStates.waiting_full_info)
+async def process_full_info(
+    message: Message, state: FSMContext, bot: Bot, db: Database, config: Config
+) -> None:
+    user = message.from_user
+    if not user:
+        return
+
+    full_text = (message.text or "").strip()
+    if len(full_text) < 5:
+        await message.answer("Iltimos, akkaunt ma'lumotlarini to'liqroq yozing.")
+        return
+
+    # Matndan taxminiy narx (UZS) va @username ni ajratib olish (filtrlar uchun)
+    price_val = 0
+    for m in re.finditer(r"(\d[\d\s.,]{3,14})", full_text):
+        digits = re.sub(r"[^\d]", "", m.group(1))
+        if digits.isdigit():
+            cand = int(digits)
+            if 5000 <= cand <= 500_000_000:
+                price_val = cand
+                break
+    uname_m = re.search(r"@[a-zA-Z][a-zA-Z0-9_]{3,31}", full_text)
+    owner_uname = uname_m.group(0) if uname_m else None
+
+    data = await state.get_data()
+    photos: list[str] = data["photos"]
+    helper = await is_helper_only(user.id, config, db)
+    fee_note = ""
+    if helper:
+        fee = await db.get_listing_fee_uzs()
+        bal = await db.get_helper_balance(user.id)
+        if fee > 0 and bal < fee:
+            await state.clear()
+            topup_on = await db.is_topup_enabled()
+            await message.answer(
+                f"⚠️ <b>Hisobingizda mablag' yetarli emas!</b>\n"
+                f"Kerak: <b>{format_price_uzs(fee)}</b>, Balans: <b>{format_price_uzs(bal)}</b>",
+                reply_markup=main_menu_kb(True, is_helper=True, topup_enabled=topup_on),
+            )
+            return
+        if fee > 0:
+            new_bal = await db.adjust_helper_balance(user.id, -fee)
+            fee_note = f"\n💳 E'lon to'lovi yechildi: <b>{format_price_uzs(fee)}</b> (Qoldiq: <b>{format_price_uzs(new_bal)}</b>)"
+
+    mode = await db.get_approval_mode()
+    acc_status = "approved" if mode == "auto" else "pending"
+
+    account_id = await db.create_account(
+        seller_id=user.id,
+        price_usd=price_val,
+        level=0,
+        rp_info="__RAW__",
+        links_info="-",
+        description=full_text[:3000],
+        photo_file_ids=photos,
+        owner_username=owner_uname,
+        collection_lvl=0,
+        prokachka_cnt=0,
+        status=acc_status,
+    )
+    await state.clear()
+
+    adm = await is_any_admin(user.id, config, db)
+    topup_on = await db.is_topup_enabled() if helper else True
+    menu = main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on)
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    if mode == "auto":
+        await message.answer(
+            f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>{fee_note}",
+            reply_markup=menu,
+        )
+        return
+
+    await message.answer(
+        f"⏳\u00A0 <b>E'loningiz #{account_id} adminga tekshiruvga yuborildi!</b>\n"
+        f"Admin tasdiqlaganidan so'ng katalogga chiqadi.{fee_note}",
+        reply_markup=menu,
+    )
+
+    acc = await db.get_account(account_id)
+    if not acc:
+        return
+    caption = format_account_caption(acc, for_moderation=False)
+    mod_kb = moderation_kb(account_id)
+    admin_ids = [
+        aid for aid in await db.get_all_admin_ids(config.super_admin_ids)
+        if aid != config.owner_id
+    ]
+    for adm_id in admin_ids:
+        try:
+            if len(photos) == 1 and len(caption) <= 1024:
+                await bot.send_photo(
+                    chat_id=adm_id,
+                    photo=photos[0],
+                    caption=caption,
+                    parse_mode="HTML",
+                    reply_markup=mod_kb,
+                )
+            else:
+                if len(photos) == 1:
+                    await bot.send_photo(chat_id=adm_id, photo=photos[0])
+                else:
+                    media = [InputMediaPhoto(media=fid) for fid in photos[:10]]
+                    await bot.send_media_group(chat_id=adm_id, media=media)
+                await bot.send_message(
+                    chat_id=adm_id,
+                    text=caption,
+                    parse_mode="HTML",
+                    reply_markup=mod_kb,
+                )
+        except Exception:
+            pass
 
 
 @router.message(SellStates.waiting_photos)
