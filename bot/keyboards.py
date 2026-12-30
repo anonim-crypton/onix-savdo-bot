@@ -16,8 +16,25 @@ def main_menu_kb(
     is_adm: bool = False,
     is_helper: bool = False,
     topup_enabled: bool = True,
+    is_own: bool = False,
 ) -> ReplyKeyboardMarkup:
     kb = ReplyKeyboardBuilder()
+    if is_own:
+        kb.row(
+            KeyboardButton(
+                text="Akkaunt sotib olish",
+                style="success",
+                icon_custom_emoji_id="5431898225047026767",
+            ),
+        )
+        kb.row(
+            KeyboardButton(
+                text="Admin panel",
+                style="danger",
+                icon_custom_emoji_id="5211080779399980763",
+            )
+        )
+        return kb.as_markup(resize_keyboard=True)
     if is_helper:
         kb.row(
             KeyboardButton(

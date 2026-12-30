@@ -9,7 +9,7 @@ from aiogram.types import CallbackQuery, Message
 from bot.config import Config
 from bot.db import Database
 from bot.keyboards import force_sub_kb, main_menu_kb
-from bot.utils import get_unsubscribed_channels, is_any_admin, is_helper_only, tg_emoji
+from bot.utils import get_unsubscribed_channels, is_any_admin, is_helper_only, is_owner, tg_emoji
 
 router = Router()
 
@@ -40,12 +40,17 @@ async def cmd_start(
 
     adm = await is_any_admin(user.id, config, db) if user else False
     helper = await is_helper_only(user.id, config, db) if user else False
+    own = is_owner(user.id, config) if user else False
     topup_on = await db.is_topup_enabled() if helper else True
-    await _send_welcome(message, adm, helper, topup_on)
+    await _send_welcome(message, adm, helper, topup_on, own)
 
 
 async def _send_welcome(
-    message: Message, adm: bool, helper: bool = False, topup_on: bool = True
+    message: Message,
+    adm: bool,
+    helper: bool = False,
+    topup_on: bool = True,
+    own: bool = False,
 ) -> None:
     e_wave = tg_emoji("5787347261742649411", "👋")
     e_shield = tg_emoji("5402372176017927517", "🛡")
@@ -57,7 +62,7 @@ async def _send_welcome(
         f"{e_shield}\u00A0 Barcha savdolar <b>faqat admin kafolati (smena)</b> orqali amalga oshiriladi.\n"
         f"{e_safe}\u00A0 <b>Sifatli va xavfsiz smena qilib beramiz.</b>\n\n"
         f"Kerakli bo'limni tanlang {e_down}",
-        reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on),
+        reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on, is_own=own),
     )
 
 
@@ -86,13 +91,14 @@ async def check_subscription_cb(
     await callback.answer()
     adm = await is_any_admin(user.id, config, db)
     helper = await is_helper_only(user.id, config, db)
+    own = is_owner(user.id, config)
     topup_on = await db.is_topup_enabled() if helper else True
     if callback.message:
         try:
             await callback.message.delete()
         except TelegramBadRequest:
             pass
-        await _send_welcome(callback.message, adm, helper, topup_on)
+        await _send_welcome(callback.message, adm, helper, topup_on, own)
 
 
 @router.message(F.text.in_({"Bekor qilish", "❌ Bekor qilish"}))
@@ -102,10 +108,11 @@ async def cancel_action(
     await state.clear()
     adm = await is_any_admin(message.from_user.id, config, db) if message.from_user else False
     helper = await is_helper_only(message.from_user.id, config, db) if message.from_user else False
+    own = is_owner(message.from_user.id, config) if message.from_user else False
     topup_on = await db.is_topup_enabled() if helper else True
     await message.answer(
         "Amal bekor qilindi. Bosh menyu:",
-        reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on),
+        reply_markup=main_menu_kb(adm, is_helper=helper, topup_enabled=topup_on, is_own=own),
     )
 
 

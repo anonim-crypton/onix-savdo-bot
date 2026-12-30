@@ -1857,7 +1857,7 @@ async def maintenance_activate_custom(
     e_ok = tg_emoji("5404637341769839442", "✅")
     await message.answer(
         f"{e_ok}\u00A0 <b>Texnik ish rejimi yoqildi va barchaga xabar yuborildi!</b>",
-        reply_markup=main_menu_kb(True),
+        reply_markup=main_menu_kb(True, is_own=True),
     )
     await _render_maintenance_menu(message, db)
 
