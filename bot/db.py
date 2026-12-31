@@ -393,6 +393,14 @@ class Database:
             await db.commit()
             return cur.rowcount > 0
 
+    async def get_default_admin_group_name(self) -> str:
+        val = await self.get_setting("default_admin_group_name", "Boshqa adminlar")
+        return val.strip() or "Boshqa adminlar"
+
+    async def set_default_admin_group_name(self, name: str) -> None:
+        cleaned = name.strip()[:50] or "Boshqa adminlar"
+        await self.set_setting("default_admin_group_name", cleaned)
+
     async def get_helper_balance(self, user_id: int) -> int:
         async with aiosqlite.connect(self.path) as db:
             cur = await db.execute(

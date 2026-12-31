@@ -92,6 +92,7 @@ class AdminStates(StatesGroup):
     waiting_topup_amount = State()
     waiting_group_name = State()
     waiting_group_rename = State()
+    waiting_default_group_name = State()
 
 
 @router.message(Command("admin"))
@@ -2734,8 +2735,10 @@ async def _render_admin_groups_list(
     target: CallbackQuery | Message, db: Database
 ) -> None:
     groups = await db.list_admin_groups()
+    def_name = await db.get_default_admin_group_name()
     text = (
         f"📢 <b>Admin guruhlari / kanallari ({len(groups)} ta)</b>\n\n"
+        f"• <b>Standart bo'lim nomi:</b> <code>{html.escape(def_name)}</code>\n\n"
         "Bu yerdan DIKTATOR SALE, JAST ME kabi guruhlarni qo'shishingiz, "
         "nomini tahrirlashingiz yoki o'chirishingiz mumkin:"
     )
@@ -2758,6 +2761,43 @@ async def admin_groups_list_cb(
         return
     await _render_admin_groups_list(callback, db)
     await callback.answer()
+
+
+@router.callback_query(F.data == "ag:def_name")
+async def admin_default_group_name_start(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    cur_name = await db.get_default_admin_group_name()
+    await state.set_state(AdminStates.waiting_default_group_name)
+    if callback.message:
+        await callback.message.answer(
+            f"✏️ <b>Hozirgi standart bo'lim nomi:</b> <code>{html.escape(cur_name)}</code>\n\n"
+            "Yangi nomini yozing (masalan: <code>ONIX SALE</code>):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_default_group_name)
+async def admin_default_group_name_finish(
+    message: Message, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    new_name = (message.text or "").strip()[:50]
+    if len(new_name) < 2:
+        await message.answer("Kamida 2 ta belgi yozing.")
+        return
+    await state.clear()
+    await db.set_default_admin_group_name(new_name)
+    await message.answer(
+        f"✅ Standart bo'lim nomi <b>{html.escape(new_name)}</b> ga o'zgartirildi!",
+        reply_markup=main_menu_kb(True, is_own=is_owner(message.from_user.id, config)),
+    )
+    await _render_admin_groups_list(message, db)
 
 
 @router.callback_query(F.data == "ag:add")
@@ -2896,16 +2936,17 @@ async def helper_assign_group_menu(
         return
     target_id = int(callback.data.split(":")[1])
     groups = await db.list_admin_groups()
+    def_name = await db.get_default_admin_group_name()
     if callback.message:
         try:
             await callback.message.edit_text(
                 f"📢 <b>Admin (<code>{target_id}</code>) uchun guruh / kanalni tanlang:</b>",
-                reply_markup=assign_admin_group_kb(target_id, groups),
+                reply_markup=assign_admin_group_kb(target_id, groups, def_name),
             )
         except TelegramBadRequest:
             await callback.message.answer(
                 f"📢 <b>Admin (<code>{target_id}</code>) uchun guruh / kanalni tanlang:</b>",
-                reply_markup=assign_admin_group_kb(target_id, groups),
+                reply_markup=assign_admin_group_kb(target_id, groups, def_name),
             )
     await callback.answer()
 

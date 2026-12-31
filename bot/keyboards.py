@@ -1504,6 +1504,14 @@ def admin_groups_list_kb(groups: list[dict]) -> InlineKeyboardMarkup:
         )
     kb.row(
         InlineKeyboardButton(
+            text="Standart bo'lim nomini o'zgartirish",
+            callback_data="ag:def_name",
+            style="primary",
+            icon_custom_emoji_id="5433624716000668886",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
             text="Yangi guruh / kanal qo'shish",
             callback_data="ag:add",
             style="success",
@@ -1550,7 +1558,9 @@ def admin_group_detail_kb(group_id: int) -> InlineKeyboardMarkup:
     )
 
 
-def assign_admin_group_kb(user_id: int, groups: list[dict]) -> InlineKeyboardMarkup:
+def assign_admin_group_kb(
+    user_id: int, groups: list[dict], default_name: str = "Boshqa adminlar"
+) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for g in groups:
         kb.row(
@@ -1562,7 +1572,7 @@ def assign_admin_group_kb(user_id: int, groups: list[dict]) -> InlineKeyboardMar
         )
     kb.row(
         InlineKeyboardButton(
-            text="Guruhsiz (Boshqa)",
+            text=default_name[:45],
             callback_data=f"ha_setgrp:{user_id}:0",
             style="danger",
         )
