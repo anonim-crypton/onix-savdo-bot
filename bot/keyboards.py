@@ -660,14 +660,6 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 style="primary",
                 icon_custom_emoji_id="5983114499614315995",
             ),
-        )
-        kb.row(
-            InlineKeyboardButton(
-                text="Userbotni ulash",
-                callback_data="ub:open",
-                style="primary",
-                icon_custom_emoji_id="5433714150104671547",
-            ),
             InlineKeyboardButton(
                 text="To'lov sozlamalari",
                 callback_data="pay_cfg:open",
@@ -715,37 +707,6 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
     return kb.as_markup()
 
 
-def userbot_menu_kb(connected: bool) -> InlineKeyboardMarkup:
-    kb = InlineKeyboardBuilder()
-    if connected:
-        kb.row(
-            InlineKeyboardButton(
-                text="Uzish",
-                callback_data="ub:disconnect",
-                style="danger",
-                icon_custom_emoji_id="5971958979192962630",
-            )
-        )
-    else:
-        kb.row(
-            InlineKeyboardButton(
-                text="Telegram hisobini ulash",
-                callback_data="ub:connect",
-                style="success",
-                icon_custom_emoji_id="5404637341769839442",
-            )
-        )
-    kb.row(
-        InlineKeyboardButton(
-            text="Admin panel",
-            callback_data="adm:home",
-            style="primary",
-            icon_custom_emoji_id="5433866226306692071",
-        )
-    )
-    return kb.as_markup()
-
-
 def payment_settings_kb(topup_enabled: bool) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.row(
@@ -755,20 +716,6 @@ def payment_settings_kb(topup_enabled: bool) -> InlineKeyboardMarkup:
             style="primary",
             icon_custom_emoji_id="5409048419211682843",
         )
-    )
-    kb.row(
-        InlineKeyboardButton(
-            text="Uzcard karta",
-            callback_data="pay_cfg:card:uzcard",
-            style="primary",
-            icon_custom_emoji_id="5434124787632877388",
-        ),
-        InlineKeyboardButton(
-            text="Humo karta",
-            callback_data="pay_cfg:card:humo",
-            style="primary",
-            icon_custom_emoji_id="5434124787632877388",
-        ),
     )
     kb.row(
         InlineKeyboardButton(
@@ -1605,6 +1552,14 @@ def helper_admin_detail_kb(user_id: int, is_banned: bool = False) -> InlineKeybo
     )
     return InlineKeyboardMarkup(
         inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Hisobini to'ldirish",
+                    callback_data=f"ha_topup:{user_id}",
+                    style="success",
+                    icon_custom_emoji_id="5409048419211682843",
+                )
+            ],
             [
                 InlineKeyboardButton(
                     text="Guruhini almashtirish",
