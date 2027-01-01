@@ -1245,9 +1245,10 @@ async def add_helper_admin_start(
     if callback.message:
         await callback.message.answer(
             f"{e_add}\u00A0 <b>Yangi yordamchi admin qo'shish:</b>\n\n"
-            "Yangi adminning <b>Telegram ID</b> raqamini yuboring (masalan: <code>123456789</code>)\n"
+            "Yangi adminning <b>Telegram ID</b> raqamini (<code>123456789</code>), "
+            "<b>@username</b> ini (<code>@username</code>) yuboring\n"
             "yoki uning biror xabarini shu yerga <b>forward</b> qiling.\n\n"
-            "<i>Eslatma: U odam botga kamida bir marta /start bosgan bo'lishi tavsiya etiladi.</i>",
+            "<i>Eslatma: U odam botga kamida bir marta /start bosgan bo'lishi kerak.</i>",
             reply_markup=cancel_kb(),
         )
     await callback.answer()
@@ -1271,10 +1272,26 @@ async def add_helper_admin_finish(
         raw = (message.text or "").strip()
         if raw.isdigit():
             target_id = int(raw)
+        elif raw.startswith("@") and len(raw) > 2:
+            u_row = await db.get_user_by_username(raw)
+            if u_row:
+                target_id = int(u_row["user_id"])
+            else:
+                try:
+                    chat = await bot.get_chat(raw)
+                    if chat and chat.id:
+                        target_id = int(chat.id)
+                        await db.upsert_user(
+                            target_id,
+                            chat.username,
+                            chat.full_name or raw,
+                        )
+                except Exception:
+                    pass
 
     if not target_id:
         await message.answer(
-            "Iltimos, to'g'ri Telegram ID raqamini yuboring (faqat raqam) yoki xabarini forward qiling."
+            "Foydalanuvchi topilmadi. To'g'ri <b>Telegram ID</b>, <b>@username</b> yuboring (botga /start bosgan bo'lishi kerak) yoki xabarini forward qiling."
         )
         return
 

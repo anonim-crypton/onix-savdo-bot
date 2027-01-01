@@ -198,6 +198,19 @@ class Database:
             row = await cur.fetchone()
             return dict(row) if row else None
 
+    async def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        clean = username.lstrip("@").strip()
+        if not clean:
+            return None
+        async with aiosqlite.connect(self.path) as db:
+            db.row_factory = aiosqlite.Row
+            cur = await db.execute(
+                "SELECT * FROM users WHERE LOWER(username) = LOWER(?) LIMIT 1",
+                (clean,),
+            )
+            row = await cur.fetchone()
+            return dict(row) if row else None
+
     async def set_ban(self, user_id: int, banned: bool) -> bool:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
