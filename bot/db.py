@@ -273,15 +273,17 @@ class Database:
             )
             return (await cur.fetchone()) is not None
 
-    async def add_helper_admin(self, user_id: int, added_by: int) -> None:
+    async def add_helper_admin(
+        self, user_id: int, added_by: int, group_id: int | None = None
+    ) -> None:
         async with aiosqlite.connect(self.path) as db:
             await db.execute(
                 """
-                INSERT INTO admins (user_id, added_by)
-                VALUES (?, ?)
-                ON CONFLICT(user_id) DO NOTHING
+                INSERT INTO admins (user_id, added_by, group_id)
+                VALUES (?, ?, ?)
+                ON CONFLICT(user_id) DO UPDATE SET group_id = COALESCE(excluded.group_id, admins.group_id)
                 """,
-                (user_id, added_by),
+                (user_id, added_by, group_id),
             )
             await db.commit()
 
@@ -367,6 +369,23 @@ class Database:
             )
             await db.commit()
             return int(cur.lastrowid)
+
+    async def get_or_create_admin_group(self, name: str) -> int:
+        cleaned = name.strip()[:50]
+        async with aiosqlite.connect(self.path) as db:
+            cur = await db.execute(
+                "SELECT id FROM admin_groups WHERE LOWER(name) = LOWER(?) LIMIT 1",
+                (cleaned,),
+            )
+            row = await cur.fetchone()
+            if row:
+                return int(row[0])
+            ins = await db.execute(
+                "INSERT INTO admin_groups (name) VALUES (?)",
+                (cleaned,),
+            )
+            await db.commit()
+            return int(ins.lastrowid)
 
     async def rename_admin_group(self, group_id: int, new_name: str) -> bool:
         async with aiosqlite.connect(self.path) as db:

@@ -30,6 +30,7 @@ from bot.utils import (
     format_user_link,
     is_any_admin,
     is_helper_only,
+    notify_users_new_listing,
     num_tg_emoji,
     sanitize_public_text,
     tg_emoji,
@@ -405,6 +406,9 @@ async def process_full_info(
             f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>{fee_note}",
             reply_markup=menu,
         )
+        acc_pub = await db.get_account(account_id)
+        if acc_pub:
+            asyncio.create_task(notify_users_new_listing(bot, db, config, acc_pub))
         return
 
     await message.answer(
@@ -720,6 +724,9 @@ async def process_description(
             f"{e_ok}\u00A0 <b>E'loningiz #{account_id} muvaffaqiyatli joylandi va katalogga chiqdi!</b>{fee_note}",
             reply_markup=menu,
         )
+        acc_pub = await db.get_account(account_id)
+        if acc_pub:
+            asyncio.create_task(notify_users_new_listing(bot, db, config, acc_pub))
         return
 
     await message.answer(

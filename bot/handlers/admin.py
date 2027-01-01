@@ -66,6 +66,7 @@ from bot.utils import (
     is_helper_only,
     is_owner,
     is_super_admin,
+    notify_users_new_listing,
     num_tg_emoji,
     tg_emoji,
 )
@@ -78,6 +79,7 @@ USERS_PER_PAGE = 8
 class AdminStates(StatesGroup):
     waiting_reject_reason = State()
     waiting_new_admin_id = State()
+    waiting_new_admin_group_name = State()
     waiting_channel_link = State()
     waiting_broadcast_content = State()
     waiting_broadcast_buttons = State()
@@ -206,6 +208,7 @@ async def moderation_approve(
             pass
 
     if acc:
+        asyncio.create_task(notify_users_new_listing(bot, db, config, acc))
         try:
             await bot.send_message(
                 chat_id=acc["seller_id"],
@@ -280,6 +283,7 @@ async def moderation_reject_finish(
     e_banner = tg_emoji("5433780275421161370", "📢")
     await message.answer(f"{e_no}\u00A0 Akkaunt #{account_id} rad etildi va bazadan o'chirildi.")
     if acc:
+        asyncio.create_task(notify_users_new_listing(bot, db, config, acc))
         try:
             await bot.send_message(
                 chat_id=acc["seller_id"],
@@ -1024,17 +1028,48 @@ async def add_helper_admin_finish(
     if target_id in config.super_admin_ids:
         await state.clear()
         await message.answer(
-            "Bu foydalanuvchi allaqachon Super Admin.", reply_markup=main_menu_kb(True)
+            "Bu foydalanuvchi allaqachon Super Admin.",
+            reply_markup=main_menu_kb(True, is_own=is_owner(user.id, config)),
         )
         return
 
-    await db.add_helper_admin(target_id, added_by=user.id)
+    await state.update_data(new_helper_admin_id=target_id)
+    await state.set_state(AdminStates.waiting_new_admin_group_name)
+    await message.answer(
+        "📢 <b>Bu admin qaysi bo'lim / kanal nomi ostida chiqsin?</b>\n\n"
+        "Nomini qo'lda yozing (masalan: <code>ONIX adminlari</code> yoki <code>DIKTATOR SALE</code>):",
+        reply_markup=cancel_kb(),
+    )
+
+
+@router.message(AdminStates.waiting_new_admin_group_name)
+async def add_helper_admin_group_finish(
+    message: Message, state: FSMContext, db: Database, bot: Bot, config: Config
+) -> None:
+    user = message.from_user
+    if not user or not is_super_admin(user.id, config):
+        return
+
+    group_name = (message.text or "").strip()[:50]
+    if len(group_name) < 2:
+        await message.answer("Kamida 2 ta belgi yozing (masalan: <code>ONIX adminlari</code>).")
+        return
+
+    data = await state.get_data()
+    target_id = int(data.get("new_helper_admin_id", 0))
     await state.clear()
+    if not target_id:
+        return
+
+    gid = await db.get_or_create_admin_group(group_name)
+    await db.add_helper_admin(target_id, added_by=user.id, group_id=gid)
 
     e_ok = tg_emoji("5971815857997750999", "✅")
     await message.answer(
-        f"{e_ok}\u00A0 <b>Yangi yordamchi admin qo'shildi!</b> (ID: <code>{target_id}</code>)",
-        reply_markup=main_menu_kb(True),
+        f"{e_ok}\u00A0 <b>Yangi yordamchi admin qo'shildi!</b>\n"
+        f"• ID: <code>{target_id}</code>\n"
+        f"• Bo'lim / Kanal: <b>{html.escape(group_name)}</b>",
+        reply_markup=main_menu_kb(True, is_own=is_owner(user.id, config)),
     )
     try:
         e_party = tg_emoji("5972216342223264916", "🎉")

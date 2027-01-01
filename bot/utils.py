@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import html
 import logging
 import re
 from typing import Any
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from bot.config import Config
 from bot.db import Database
@@ -224,3 +227,53 @@ async def get_unsubscribed_channels(bot: Any, user_id: int, db: Database) -> lis
                 exc,
             )
     return unsub
+
+
+async def notify_users_new_listing(
+    bot: Any, db: Database, config: Config, acc: dict[str, Any]
+) -> None:
+    """Yangi e'lon tasdiqlanganda barcha oddiy foydalanuvchilarga xabar yuboradi."""
+    admin_ids = set(await db.get_all_admin_ids(config.super_admin_ids))
+    admin_ids.add(config.owner_id)
+    user_ids = [uid for uid in await db.list_all_user_ids() if uid not in admin_ids]
+    if not user_ids:
+        return
+
+    caption = "🆕 <b>Yangi akkaunt sotuvga chiqdi!</b>\n\n" + format_account_caption(
+        acc, for_moderation=False
+    )
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Smena uchun",
+                    callback_data=f"b_buy:{acc['id']}",
+                    style="success",
+                    icon_custom_emoji_id="5974587847070457906",
+                )
+            ]
+        ]
+    )
+    photos = acc.get("photos") or []
+    for uid in user_ids:
+        try:
+            if photos and len(caption) <= 1024:
+                await bot.send_photo(
+                    chat_id=uid,
+                    photo=photos[0],
+                    caption=caption,
+                    parse_mode="HTML",
+                    reply_markup=kb,
+                )
+            else:
+                if photos:
+                    await bot.send_photo(chat_id=uid, photo=photos[0])
+                await bot.send_message(
+                    chat_id=uid,
+                    text=caption,
+                    parse_mode="HTML",
+                    reply_markup=kb,
+                )
+        except Exception:
+            pass
+        await asyncio.sleep(0.05)
