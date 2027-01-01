@@ -320,15 +320,6 @@ def buyer_carousel_kb(
             ),
         )
 
-    # 2-qator: Smena uchun
-    kb.row(
-        InlineKeyboardButton(
-            text="Smena uchun",
-            callback_data=f"b_buy:{account_id}",
-            style="success",
-            icon_custom_emoji_id="5974587847070457906",
-        )
-    )
     kb.row(
         InlineKeyboardButton(
             text="Byudjetni o'zgartirish",

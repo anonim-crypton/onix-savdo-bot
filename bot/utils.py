@@ -242,18 +242,6 @@ async def notify_users_new_listing(
     caption = "🆕 <b>Yangi akkaunt sotuvga chiqdi!</b>\n\n" + format_account_caption(
         acc, for_moderation=False
     )
-    kb = InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text="Smena uchun",
-                    callback_data=f"b_buy:{acc['id']}",
-                    style="success",
-                    icon_custom_emoji_id="5974587847070457906",
-                )
-            ]
-        ]
-    )
     photos = acc.get("photos") or []
     for uid in user_ids:
         try:
@@ -263,7 +251,6 @@ async def notify_users_new_listing(
                     photo=photos[0],
                     caption=caption,
                     parse_mode="HTML",
-                    reply_markup=kb,
                 )
             else:
                 if photos:
@@ -272,7 +259,6 @@ async def notify_users_new_listing(
                     chat_id=uid,
                     text=caption,
                     parse_mode="HTML",
-                    reply_markup=kb,
                 )
         except Exception:
             pass
