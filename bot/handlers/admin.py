@@ -88,6 +88,7 @@ class AdminStates(StatesGroup):
     waiting_group_name = State()
     waiting_group_rename = State()
     waiting_default_group_name = State()
+    waiting_sell_admins_msg = State()
 
 
 @router.message(Command("admin"))
@@ -958,6 +959,88 @@ async def view_helper_admin_cmd(
         f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> {format_price_uzs(adm['earned'])}"
     )
     await message.answer(text, reply_markup=helper_admin_detail_kb(target_id, is_banned))
+
+
+@router.callback_query(F.data == "ha_msg:edit")
+async def sell_admins_msg_edit_start(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    cur = await db.get_setting("sell_admins_message_html", "")
+    await state.set_state(AdminStates.waiting_sell_admins_msg)
+    if callback.message:
+        preview_note = f"\n\n📌 <b>Hozirgi matn:</b>\n{cur}" if cur else ""
+        await callback.message.answer(
+            "📝 <b>Sotuv adminlari ro'yxati xabarini yozing:</b>\n\n"
+            "Namuna:\n"
+            "<code>Qaysi admin bilan ishlamoqchisiz?\n\n"
+            "DIKTATOR SALE\n"
+            "@admin1\n"
+            "@admin2</code>"
+            f"{preview_note}",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_sell_admins_msg)
+async def sell_admins_msg_preview(
+    message: Message, state: FSMContext, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    html_txt = (message.html_text or "").strip()
+    if len(html_txt) < 3:
+        await message.answer("Iltimos, xabar matnini yozing.")
+        return
+    await state.update_data(draft_sell_admins_html=html_txt)
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="Saqlash",
+                    callback_data="ha_msg:save",
+                    style="success",
+                    icon_custom_emoji_id="5404637341769839442",
+                ),
+                InlineKeyboardButton(
+                    text="Bekor qilish",
+                    callback_data="adm:helpers",
+                    style="danger",
+                    icon_custom_emoji_id="5971958979192962630",
+                ),
+            ]
+        ]
+    )
+    await message.answer(
+        f"👀 <b>Ko'rinishi:</b>\n\n{html_txt}",
+        reply_markup=kb,
+    )
+
+
+@router.callback_query(F.data == "ha_msg:save")
+async def sell_admins_msg_save(
+    callback: CallbackQuery, state: FSMContext, db: Database, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Ruxsat yo'q", show_alert=True)
+        return
+    data = await state.get_data()
+    html_txt = data.get("draft_sell_admins_html", "")
+    await state.clear()
+    if not html_txt:
+        await callback.answer("Xabar topilmadi.", show_alert=True)
+        return
+    await db.set_setting("sell_admins_message_html", html_txt)
+    await callback.answer("Saqlandi ✅")
+    if callback.message:
+        await callback.message.answer(
+            "✅ <b>Sotuv adminlari ro'yxati xabari saqlandi!</b>\n"
+            "Endi foydalanuvchilar «Akkaunt sotish» ni bosganda shu xabar chiqadi.",
+            reply_markup=main_menu_kb(True, is_own=is_owner(callback.from_user.id, config)),
+        )
 
 
 @router.callback_query(F.data.startswith("ha_view:"))

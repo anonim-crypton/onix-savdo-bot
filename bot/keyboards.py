@@ -1403,6 +1403,14 @@ def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     kb.row(
         InlineKeyboardButton(
+            text="Sotuv adminlari xabari (Ro'yxat)",
+            callback_data="ha_msg:edit",
+            style="success",
+            icon_custom_emoji_id="5434124787632877388",
+        )
+    )
+    kb.row(
+        InlineKeyboardButton(
             text="Kanal / Guruhlarni boshqarish",
             callback_data="ag:list",
             style="primary",
@@ -1411,9 +1419,9 @@ def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
     )
     kb.row(
         InlineKeyboardButton(
-            text="Yangi admin qo'shish",
+            text="Yangi admin qo'shish (ID)",
             callback_data="ha_add",
-            style="success",
+            style="primary",
             icon_custom_emoji_id="5974531823517050320",
         )
     )

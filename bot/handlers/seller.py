@@ -8,7 +8,13 @@ from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, InputMediaPhoto, Message
+from aiogram.types import (
+    CallbackQuery,
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    InputMediaPhoto,
+    Message,
+)
 
 from bot.config import Config
 from bot.db import Database
@@ -117,6 +123,31 @@ async def start_sell(message: Message, state: FSMContext, db: Database, config: 
 
     adm = await is_any_admin(user.id, config, db)
     if not adm:
+        custom_msg_html = await db.get_setting("sell_admins_message_html", "")
+        if custom_msg_html:
+            usernames = list(
+                dict.fromkeys(
+                    re.findall(r"@[a-zA-Z][a-zA-Z0-9_]{3,31}", custom_msg_html)
+                )
+            )
+            kb = None
+            if usernames:
+                kb = InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [
+                            InlineKeyboardButton(
+                                text=uname,
+                                url=f"https://t.me/{uname[1:]}",
+                                style="primary",
+                                icon_custom_emoji_id="5972291697424473566",
+                            )
+                        ]
+                        for uname in usernames[:15]
+                    ]
+                )
+            await message.answer(custom_msg_html, reply_markup=kb)
+            return
+
         admins = await db.list_active_helper_admins()
         if not admins:
             await message.answer("Hozircha faol yordamchi adminlar yo'q. Keyinroq urinib ko'ring.")
