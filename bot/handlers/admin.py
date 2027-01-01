@@ -89,6 +89,8 @@ class AdminStates(StatesGroup):
     waiting_group_rename = State()
     waiting_default_group_name = State()
     waiting_sell_admins_msg = State()
+    waiting_bot_name = State()
+    waiting_bot_desc = State()
 
 
 @router.message(Command("admin"))
@@ -1040,6 +1042,100 @@ async def sell_admins_msg_save(
             "✅ <b>Sotuv adminlari ro'yxati xabari saqlandi!</b>\n"
             "Endi foydalanuvchilar «Akkaunt sotish» ni bosganda shu xabar chiqadi.",
             reply_markup=main_menu_kb(True, is_own=is_owner(callback.from_user.id, config)),
+        )
+
+
+@router.callback_query(F.data == "bot_cfg:name")
+async def bot_name_change_start(
+    callback: CallbackQuery, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'zgartira oladi!", show_alert=True)
+        return
+    try:
+        cur = await bot.get_my_name()
+        cur_name = cur.name
+    except Exception:
+        cur_name = ""
+    await state.set_state(AdminStates.waiting_bot_name)
+    if callback.message:
+        await callback.message.answer(
+            f"✏️ <b>Hozirgi bot nomi:</b> <code>{html.escape(cur_name)}</code>\n\n"
+            "Yangi bot nomini yozing (maks. 64 ta belgi):",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_bot_name)
+async def bot_name_change_finish(
+    message: Message, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    new_name = (message.text or "").strip()[:64]
+    if len(new_name) < 2:
+        await message.answer("Kamida 2 ta belgi yozing.")
+        return
+    await state.clear()
+    menu = main_menu_kb(True, is_own=is_owner(message.from_user.id, config))
+    try:
+        await bot.set_my_name(name=new_name)
+        await message.answer(
+            f"✅ <b>Bot nomi o'zgartirildi:</b> {html.escape(new_name)}",
+            reply_markup=menu,
+        )
+    except Exception as exc:
+        await message.answer(
+            f"❌ Bot nomini o'zgartirib bo'lmadi: <code>{html.escape(str(exc))}</code>",
+            reply_markup=menu,
+        )
+
+
+@router.callback_query(F.data == "bot_cfg:desc")
+async def bot_desc_change_start(
+    callback: CallbackQuery, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not callback.from_user or not is_super_admin(callback.from_user.id, config):
+        await callback.answer("Faqat Super Admin o'zgartira oladi!", show_alert=True)
+        return
+    try:
+        cur = await bot.get_my_description()
+        cur_desc = cur.description
+    except Exception:
+        cur_desc = ""
+    await state.set_state(AdminStates.waiting_bot_desc)
+    if callback.message:
+        cur_note = f"\n\n📌 <b>Hozirgi tavsif:</b>\n<code>{html.escape(cur_desc)}</code>" if cur_desc else ""
+        await callback.message.answer(
+            f"📝 <b>Botning yangi tavsifini yozing</b> (maks. 512 ta belgi):{cur_note}",
+            reply_markup=cancel_kb(),
+        )
+    await callback.answer()
+
+
+@router.message(AdminStates.waiting_bot_desc)
+async def bot_desc_change_finish(
+    message: Message, state: FSMContext, bot: Bot, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    new_desc = (message.text or "").strip()[:512]
+    if len(new_desc) < 2:
+        await message.answer("Kamida 2 ta belgi yozing.")
+        return
+    await state.clear()
+    menu = main_menu_kb(True, is_own=is_owner(message.from_user.id, config))
+    try:
+        await bot.set_my_description(description=new_desc)
+        await message.answer(
+            f"✅ <b>Bot tavsifi yangilandi!</b>",
+            reply_markup=menu,
+        )
+    except Exception as exc:
+        await message.answer(
+            f"❌ Bot tavsifini o'zgartirib bo'lmadi: <code>{html.escape(str(exc))}</code>",
+            reply_markup=menu,
         )
 
 

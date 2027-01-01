@@ -667,6 +667,20 @@ def admin_panel_kb(is_super: bool, is_own: bool = False) -> InlineKeyboardMarkup
                 icon_custom_emoji_id="5409048419211682843",
             ),
         )
+        kb.row(
+            InlineKeyboardButton(
+                text="Bot nomini o'zgartirish",
+                callback_data="bot_cfg:name",
+                style="primary",
+                icon_custom_emoji_id="5433624716000668886",
+            ),
+            InlineKeyboardButton(
+                text="Bot tavsifini o'zgartirish",
+                callback_data="bot_cfg:desc",
+                style="primary",
+                icon_custom_emoji_id="5438598588777130209",
+            ),
+        )
     if is_own:
         kb.row(
             InlineKeyboardButton(
