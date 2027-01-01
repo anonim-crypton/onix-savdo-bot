@@ -418,12 +418,6 @@ def my_listings_kb(accounts: list[dict]) -> InlineKeyboardMarkup:
             continue
         kb.row(
             InlineKeyboardButton(
-                text=f"Tahrirlash (#{acc['id']})",
-                callback_data=f"my_edit:{acc['id']}",
-                style="primary",
-                icon_custom_emoji_id="5433624716000668886",
-            ),
-            InlineKeyboardButton(
                 text=f"O'chirish (#{acc['id']})",
                 callback_data=f"my_del:{acc['id']}",
                 style="danger",
