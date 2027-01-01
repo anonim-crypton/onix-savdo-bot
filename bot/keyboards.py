@@ -1401,17 +1401,6 @@ def user_account_photos_kb(
 
 def helper_admins_list_kb(admins: list[dict]) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
-    for a in admins:
-        name = f"@{a['username']}" if a.get("username") else (a.get("full_name") or str(a["user_id"]))
-        grp = f" [{a['group_name']}]" if a.get("group_name") else ""
-        kb.row(
-            InlineKeyboardButton(
-                text=f"{name}{grp} | {a['closed_cnt']} ta",
-                callback_data=f"ha_view:{a['user_id']}",
-                style="primary",
-                icon_custom_emoji_id="5972291697424473566",
-            )
-        )
     kb.row(
         InlineKeyboardButton(
             text="Kanal / Guruhlarni boshqarish",

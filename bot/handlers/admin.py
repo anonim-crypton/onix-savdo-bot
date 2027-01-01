@@ -893,11 +893,28 @@ async def list_helper_admins(callback: CallbackQuery, db: Database, config: Conf
         return
 
     admins = await db.list_helper_admins()
+    def_gname = await db.get_default_admin_group_name()
     e_adm = tg_emoji("5972291697424473566", "👨‍💼")
-    text = (
-        f"{e_adm}\u00A0 <b>Yordamchi adminlar ro'yxati</b> (jami: {len(admins)} ta)\n\n"
-        "Yordamchi adminlar faqat e'lonlarni tekshirish va mijozlar bilan smena qilish huquqiga ega."
-    )
+    lines = [f"{e_adm}\u00A0 <b>Yordamchi adminlar ro'yxati</b> (jami: {len(admins)} ta)\n"]
+    if not admins:
+        lines.append("<i>Hozircha yordamchi adminlar qo'shilmagan.</i>")
+    else:
+        grouped: dict[str, list[dict]] = {}
+        for a in admins:
+            gname = a.get("group_name") or def_gname
+            grouped.setdefault(gname, []).append(a)
+        for gname, g_admins in grouped.items():
+            lines.append(f"\n📢 <b>{html.escape(gname)}</b>")
+            for idx, a in enumerate(g_admins, start=1):
+                uname = (
+                    f"@{html.escape(a['username'])}"
+                    if a.get("username")
+                    else html.escape(a.get("full_name") or str(a["user_id"]))
+                )
+                lines.append(f"{idx}) {uname} — /ha_{a['user_id']}")
+        lines.append("\n<i>Adminni boshqarish (balans, guruh, bloklash) uchun yonidagi /ha_... ustiga bosing.</i>")
+
+    text = "\n".join(lines)
     kb = helper_admins_list_kb(admins)
     if callback.message:
         try:
@@ -905,6 +922,42 @@ async def list_helper_admins(callback: CallbackQuery, db: Database, config: Conf
         except TelegramBadRequest:
             await callback.message.answer(text, reply_markup=kb)
     await callback.answer()
+
+
+@router.message(F.text.regexp(r"^/ha_\d+$"))
+async def view_helper_admin_cmd(
+    message: Message, db: Database, config: Config
+) -> None:
+    if not message.from_user or not is_super_admin(message.from_user.id, config):
+        return
+    target_id = int((message.text or "").split("_", 1)[1])
+    adm = await db.get_helper_admin_details(target_id)
+    if not adm:
+        await message.answer("Admin topilmadi.")
+        return
+    uname = f"@{html.escape(adm['username'])}" if adm.get("username") else "yo'q"
+    is_banned = bool(adm.get("is_banned"))
+    status_str = "⛔ Bloklangan" if is_banned else "✅ Faol"
+    grp_str = html.escape(adm.get("group_name") or "Biriktirilmagan")
+    e_adm = tg_emoji("5972291697424473566", "👨‍💼")
+    e_links = tg_emoji("6276229331618372151", "🔗")
+    e_ok = tg_emoji("5971815857997750999", "✅")
+    e_date = tg_emoji("5974359633983186708", "📅")
+    e_usd = tg_emoji("5409048419211682843", "💵")
+    text = (
+        f"{e_adm}\u00A0 <b>Yordamchi admin ma'lumotlari</b>\n\n"
+        f"🆔 <b>ID:</b> <code>{adm['user_id']}</code>\n"
+        f"{e_adm}\u00A0 <b>Ism:</b> {format_user_link(adm['user_id'], adm)}\n"
+        f"{e_links}\u00A0 <b>Username:</b> {uname}\n"
+        f"📢 <b>Kanal / Guruh:</b> {grp_str}\n"
+        f"🔒 <b>Holati:</b> {status_str}\n"
+        f"💳 <b>Balans:</b> {format_price_uzs(adm.get('balance_uzs', 0))}\n"
+        f"{e_date}\u00A0 <b>Tayinlangan sana:</b> {adm['created_at']}\n"
+        f"⏳ <b>Jarayondagi bitimlari:</b> {adm['active_cnt']} ta\n"
+        f"{e_ok}\u00A0 <b>Yopgan bitimlari:</b> {adm['closed_cnt']} ta\n"
+        f"{e_usd}\u00A0 <b>Jami keltirgan komissiya:</b> {format_price_uzs(adm['earned'])}"
+    )
+    await message.answer(text, reply_markup=helper_admin_detail_kb(target_id, is_banned))
 
 
 @router.callback_query(F.data.startswith("ha_view:"))
